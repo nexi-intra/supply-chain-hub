@@ -22,14 +22,20 @@ Oprettet: 2026-11-30. Ingen build, release eller push uden godkendelse.
 - [x] Verifikation af den nye mappe: tsc 0 fejl, test:warehouse 1117 bestået (1 skip), vitest 1883 bestået (1 skip).
 - [x] Commit "Prepare development for version 1.7.0" (lokalt).
 
-## Fase 2 - vigtig rettelse i Optælling
+## Fase 2 - vigtig rettelse i Optælling: "Fortryd bogført" gør ingenting
 
-- [ ] Beskriv fejlen: hvad sker der, hvem oplever det (TCD/TRR), og hvordan genskabes den.
-- [ ] Find årsagen i koden (`electron/warehouse/` og `src/views/warehouse/`) før der rettes noget.
-- [ ] Skriv en test, der fejler på grund af fejlen, og ret den derefter.
-- [ ] Kontroller at rettelsen virker side om side med 1.6.9 på de samme M:-filer.
-- [ ] Afprøv i dev-vinduet på en lokal kopi af M:-data.
-- [ ] Registrer rettelsen i `src/lib/changelog.ts` under en ny 1.7.0-post.
+Christian trykkede "Bogført i SAP" ved en fejl, og "Fortryd bogført" reagerede ikke.
+
+- [x] Beskriv fejlen: en manager trykker "Fortryd bogført" i Godkendelse, og intet sker. Ingen besked, ingen ændring.
+- [x] Find årsagen: knappen spørger om årsagen med `window.prompt`, og Electron understøtter ikke `prompt()`. Bekræftet med en probe i Electron 44.11.5: kaldet kaster "prompt() is not supported.", så klikket stopper, før noget sendes til M:. Backenden (`undoPosted`) er i orden og har sine tests. Funktionen kom i 1.6.9 (`317d5d7`) og har aldrig virket i appen.
+- [x] Samme fejl to andre steder: "Tilbage" i Godkendelse og "Ret antal" (blyanten) på en tællelinje.
+- [x] Test der fejler uden rettelsen: `src/views/warehouse/count/ApprovalPanel.test.tsx` (prompt kaster som i Electron).
+- [x] Rettelse: ny dialog `TextPromptDialog` i `src/views/warehouse/count/TextPrompt.tsx`, brugt i `ApprovalPanel.tsx` og `LinesPanel.tsx`. Der er ingen `window.prompt` tilbage i `src/`.
+- [x] Intet nyt dataformat på M:. Samme kald (`counts.unpost`, `counts.approval`, `counts.saveLine`) som 1.6.9.
+- [x] Verifikation: tsc 0 fejl, vitest 1886 bestået (1 skip).
+- [ ] Afprøv i dev-vinduet på en lokal kopi af M:-data: Fortryd bogført, Tilbage og Ret antal.
+- [x] Registreret i `src/lib/changelog.ts` under en ny 1.7.0-post.
+- [ ] Christians materiale i den igangværende optælling: kan først fortrydes i appen, når 1.7.0 er udgivet.
 
 ## Fase 3 - åbne Optælling-punkter fra 1.6.9
 

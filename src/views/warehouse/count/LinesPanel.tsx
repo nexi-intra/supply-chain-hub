@@ -17,6 +17,7 @@ import type { PanelProps } from './CountView'
 import { isApproved, isSubmitted, lockOf, mayCount, MaterialsInProgress, RequestButton, SubmitDialog, type SubmitRetry } from './MaterialWork'
 import { takeLock, withLine, withoutLine } from './optimisticState'
 import { addLineTarget, existingTotal, findExistingLines, materialRowSave, mayReplace, placeKey, type ExistingChoice } from './existingLine'
+import { TextPromptDialog } from './TextPrompt'
 import { t } from '@/lib/warehouse/text'
 
 type Filter = 'all' | 'missing' | 'uncounted' | 'over'
@@ -342,12 +343,12 @@ function MaterialRow({ id, open, state, group, showType, canWrite, reloadOpen, o
 }
 
 function OwnRow({ id, line, description, serialNote, canWrite, optimistic, person }: Pick<PanelProps, 'id' | 'optimistic' | 'person'> & { line: CountLine; description: string; serialNote: string | null; canWrite: boolean }) {
+  const [editing, setEditing] = useState(false)
   // Shown at once; saved in the background and taken back if the drive refuses it.
-  const edit = () => {
-    const answer = window.prompt(t(`Nyt antal for ${line.material} på ${line.place}:`, `New quantity for ${line.material} in ${line.place}:`), String(line.qty))
-    if (answer === null) return
+  const edit = (answer: string) => {
     const qty = Number(answer)
     if (!Number.isInteger(qty) || qty < 0) { toast.error(t('Skriv et helt antal', 'Type a whole number')); return }
+    setEditing(false)
     void optimistic(
       current => takeLock(line.material, person)(withLine({ ...line, qty, by: person.email, byName: person.name, at: Date.now() })(current)),
       () => window.electronWarehouse!.counts.saveLine({ id, line: { lineId: line.lineId, place: line.place, area: line.area, material: line.material, sloc: line.sloc, stockType: line.stockType, qty, status: line.status, comment: line.comment } }),
@@ -368,9 +369,23 @@ function OwnRow({ id, line, description, serialNote, canWrite, optimistic, perso
       <td className="px-3 py-2 text-right">
         {canWrite && (
           <div className="flex justify-end gap-1">
-            {!serialNote && <Button size="sm" variant="ghost" onClick={() => edit()} aria-label={t('Ret antal', 'Edit quantity')}><PencilSimple size={16} /></Button>}
+            {!serialNote && <Button size="sm" variant="ghost" onClick={() => setEditing(true)} aria-label={t('Ret antal', 'Edit quantity')}><PencilSimple size={16} /></Button>}
             <Button size="sm" variant="ghost" onClick={() => remove()} aria-label={t('Slet linje', 'Delete line')}><Trash size={16} /></Button>
           </div>
+        )}
+        {editing && (
+          <TextPromptDialog
+            title={t('Ret antal', 'Edit quantity')}
+            description={t(`Nyt antal for ${line.material} på ${line.place}.`, `New quantity for ${line.material} in ${line.place}.`)}
+            label={t('Antal', 'Quantity')}
+            confirmLabel={t('Gem', 'Save')}
+            confirmIcon={<FloppyDisk size={16} />}
+            initial={String(line.qty)}
+            numeric
+            maxLength={9}
+            onCancel={() => setEditing(false)}
+            onSubmit={edit}
+          />
         )}
       </td>
     </tr>

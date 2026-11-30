@@ -8,6 +8,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.7.0',
+    items: [
+      'Optælling: "Fortryd bogført" virker nu. Du skriver årsagen i et vindue i appen, og materialet står derefter som Godkendt. Det samme gælder "Tilbage" i Godkendelse og "Ret antal" på en tællelinje',
+    ],
+  },
+  {
     version: '1.6.9',
     items: [
       'Sikkerhedsopdateringer: appens motor (Electron) og en række indbyggede pakker er opdateret til versioner, hvor kendte sikkerhedshuller er lukket',

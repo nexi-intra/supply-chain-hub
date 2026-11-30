@@ -13,6 +13,7 @@ import type { Approval, Kind, Unpost } from '@/types/warehouse'
 import type { PanelProps } from './CountView'
 import { FoundElsewhereDialog } from './FoundElsewhere'
 import { withApprovals } from './optimisticState'
+import { TextPromptDialog } from './TextPrompt'
 import { UnsentPcsNotice } from './UnsentPcs'
 import { t } from '@/lib/warehouse/text'
 
@@ -44,6 +45,8 @@ export function ApprovalPanel({ id, state, optimistic, person }: PanelProps) {
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set())
   // Refused with APPROVAL_FOUND_ELSEWHERE: the serials to confirm, and the approval to send again with them.
   const [foundElsewhere, setFoundElsewhere] = useState<{ serials: string[]; retry: (confirmed: string[]) => void } | null>(null)
+  // "Tilbage" and "Fortryd bogført" need a reason first, asked for in a dialog.
+  const [asking, setAsking] = useState<{ material: string; action: 'returned' | 'unpost' } | null>(null)
   const canEdit = state.me.isManager && !state.statusLocked
   const approvedWithLines = useMemo(() => new Set(state.approvedWithSerialLines || []), [state.approvedWithSerialLines])
   const materials = useMemo(() => {
@@ -83,13 +86,9 @@ export function ApprovalPanel({ id, state, optimistic, person }: PanelProps) {
     return optimistic(patch, write, { onError }).finally(() => setSaving(current => new Set([...current].filter(material => !changed.includes(material)))))
   }
 
-  const set = (material: string, status: 'approved' | 'returned' | 'posted' | 'reset', confirmFoundElsewhere?: string[]) => {
+  const set = (material: string, status: 'approved' | 'returned' | 'posted' | 'reset', confirmFoundElsewhere?: string[], comment = '') => {
     if (saving.has(material)) return
-    let comment = ''
-    if (status === 'returned') {
-      comment = window.prompt(t(`Hvorfor sendes ${material} tilbage til optælling?`, `Why is ${material} sent back for counting?`)) || ''
-      if (!comment.trim()) return
-    }
+    if (status === 'returned' && !comment.trim()) { setAsking({ material, action: 'returned' }); return }
     const at = Date.now()
     const current = state.approvals[material]
     const log = current?.unposts?.length ? { unposts: current.unposts } : {}
@@ -100,10 +99,10 @@ export function ApprovalPanel({ id, state, optimistic, person }: PanelProps) {
   }
 
   /** Undoes a wrong manual "Bogført i SAP" mark; the backend refuses while an SAP document holds the material. */
-  const unpost = (material: string) => {
+  const unpost = (material: string, given = '') => {
     if (saving.has(material)) return
-    const reason = (window.prompt(t(`Hvorfor fortrydes Bogført i SAP for ${material}? Gør det kun, hvis differencen ikke er bogført i SAP.`, `Why is Posted in SAP undone for ${material}? Only do it if the difference has not been posted in SAP.`)) || '').trim()
-    if (!reason) return
+    const reason = given.trim()
+    if (!reason) { setAsking({ material, action: 'unpost' }); return }
     const { postedBy = null, postedAt = null, ...rest } = state.approvals[material] || { status: 'posted' }
     const value: Approval = { ...rest, status: 'approved', unposts: [...(rest.unposts || []), { by: person, at: Date.now(), reason: reason.slice(0, 300), postedBy, postedAt }] }
     save({ [material]: value }, () => window.electronWarehouse!.counts.unpost({ id, material, reason }), false)
@@ -196,6 +195,29 @@ export function ApprovalPanel({ id, state, optimistic, person }: PanelProps) {
             serials={foundElsewhere.serials}
             onCancel={() => setFoundElsewhere(null)}
             onConfirm={() => { setFoundElsewhere(null); foundElsewhere.retry(foundElsewhere.serials) }}
+          />
+        )}
+        {asking?.action === 'unpost' && (
+          <TextPromptDialog
+            key={`unpost-${asking.material}`}
+            title={t(`Fortryd Bogført i SAP for ${asking.material}`, `Undo Posted in SAP for ${asking.material}`)}
+            description={t('Gør det kun, hvis differencen ikke er bogført i SAP. Materialet står derefter som Godkendt igen, og årsagen gemmes ved materialet.', 'Only do it if the difference has not been posted in SAP. The material is then shown as Approved again, and the reason is kept with the material.')}
+            label={t('Hvorfor?', 'Why?')}
+            confirmLabel={t('Fortryd bogført', 'Undo posted')}
+            confirmIcon={<ArrowCounterClockwise size={16} />}
+            onCancel={() => setAsking(null)}
+            onSubmit={reason => { setAsking(null); unpost(asking.material, reason) }}
+          />
+        )}
+        {asking?.action === 'returned' && (
+          <TextPromptDialog
+            key={`returned-${asking.material}`}
+            title={t(`Send ${asking.material} tilbage til optælling`, `Send ${asking.material} back for counting`)}
+            label={t('Hvorfor?', 'Why?')}
+            confirmLabel={t('Send tilbage', 'Send back')}
+            confirmIcon={<ArrowUUpLeft size={16} />}
+            onCancel={() => setAsking(null)}
+            onSubmit={comment => { setAsking(null); set(asking.material, 'returned', undefined, comment) }}
           />
         )}
       </CardContent>
