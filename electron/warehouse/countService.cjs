@@ -1613,11 +1613,13 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
    * "Gælder: <serials>"): a warning, approved when every such serial is on `confirmFoundElsewhere` (the list shown).
    */
   async function setApproval(user, id, { material, status, comment = '', confirmFoundElsewhere = [] } = {}) {
-    const state = status === 'approved' || status === 'posted' ? await refresh(await load(user, id), true) : await load(user, id)
+    const state = status === 'approved' ? await refresh(await load(user, id), true) : await load(user, id)
     if (!isManager(user)) throw codeError('MANAGER_ONLY', 'Kun managers kan godkende')
     await assertStatusOpen(state.team, state.meta)
     const code = normalizeMaterial(material)
     if (!['approved', 'returned', 'posted', 'reset'].includes(status)) throw codeError('APPROVAL_INVALID')
+    // "Bogført i SAP" comes only from posting the SAP document (markPosted): a mark by hand kept the material off every document.
+    if (status === 'posted') throw codeError('APPROVAL_INVALID', 'Bogført i SAP sættes, når SAP-dokumentet bogføres (Bogfør)')
     if (status === 'returned' && !clean(comment, 300)) throw codeError('APPROVAL_INVALID', 'Skriv hvorfor materialet sendes tilbage')
     if (status === 'returned' || status === 'reset') {
       // The numbers on an SAP count document must not change underneath it: delete the document first.
@@ -1641,13 +1643,10 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
       const current = all[code]
       // Posted is final: a reset would let numbers counted afterwards be posted in SAP a second time.
       if (current?.status === 'posted') throw postedError(code)
-      if (status === 'posted' && current?.status !== 'approved') throw codeError('APPROVAL_INVALID', 'Materialet skal godkendes før det markeres som bogført')
-      if (status === 'posted' && approvedWithLines(state, { [code]: current }).has(code)) throw approvedWithLinesError(code)
       if (serialLines.length) throw serialLinesError(code)
       // The log of undone "Bogført i SAP" marks follows the material.
       const log = current?.unposts?.length ? { unposts: current.unposts } : {}
       all[code] = status === 'reset' ? { status: 'open', by, at, ...log }
-        : status === 'posted' ? { ...current, status: 'posted', postedBy: by, postedAt: at }
         : status === 'approved' ? { status, comment: clean(comment, 300), by, at, frozen, ...(elsewhere.length ? { confirmedFoundElsewhere: [...elsewhere].sort() } : {}), ...log }
         // Who sent it to approval is told that it came back (the Hub's notifications).
         : { status, comment: clean(comment, 300), by, at, submittedBy: current?.status === 'submitted' ? current.by : current?.submittedBy || null, ...log }

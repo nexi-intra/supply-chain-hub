@@ -69,6 +69,36 @@ test('a document is not created in SAP for a count deleted meanwhile', async () 
   assert.deepEqual(created, [], 'SAP is never asked')
 })
 
+test('a posted document marks its materials "Bogført i SAP" when the mark is missing, once a manager sees the documents', async () => {
+  const stored = {
+    D1: { id: 'D1', docNo: '105000920', year: '2026', status: 'posted', sloc: 'D000', stockType: 'unrestricted', lines: [{ material: 'R1' }, { material: 'R2' }] },
+    D2: { id: 'D2', docNo: '105000921', year: '2026', status: 'counted', sloc: 'D000', stockType: 'unrestricted', lines: [{ material: 'R3' }] },
+  }
+  let rows = [row('R1', 'accessory'), row('R2', 'accessory', { status: 'posted' }), row('R3', 'accessory')]
+  const marked = []
+  let failing = false
+  const counts = {
+    countDoc: async () => ({ rows }),
+    markPosted: async (user, id, materials) => { marked.push([user.email, id, materials]); if (failing) throw Object.assign(new Error('x'), { code: 'STORAGE_UNAVAILABLE' }); return { posted: materials, skipped: [], already: [] } },
+  }
+  const repo = { getPiDocs: async () => structuredClone(stored), changePiDocs: async () => {} }
+  const service = createPiDocService({ counts, repo, roles: { roleOf: async user => (user.role === 'manager' ? 'manager' : 'admin') }, writer: {}, system: 'QS4' })
+
+  await service.list(ANNA, 'c1')
+  assert.deepEqual(marked, [], 'only a manager may mark')
+  await service.list(MONA, 'c1')
+  assert.deepEqual(marked, [['Mona@x', 'c1', ['R1']]], 'only the approved material of the posted document')
+
+  failing = true
+  assert.equal((await service.list(MONA, 'c1')).docs.length, 2, 'the documents are shown although the mark failed')
+
+  failing = false
+  marked.length = 0
+  rows = rows.map(item => (item.material === 'R1' ? { ...item, status: 'posted' } : item))
+  await service.list(MONA, 'c1')
+  assert.deepEqual(marked, [], 'nothing to mark: no write')
+})
+
 test('a stale reservation (crashed app) does not block the material forever', async () => {
   const { service, stored, tick } = setup({ createResult: { docs: [{ docNo: '105000903', materials: ['R1'] }], missing: [] } })
   await service.create(MONA, 'c1', { materials: ['R1'], sloc: 'D000', stockType: 'unrestricted' }).catch(() => {})

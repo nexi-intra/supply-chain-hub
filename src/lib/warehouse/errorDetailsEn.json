@@ -4,7 +4,7 @@
   ],
   "APPROVAL_INVALID": [
     ["^Skriv hvorfor materialet sendes tilbage$", "Say why the material is sent back."],
-    ["^Materialet skal godkendes før det markeres som bogført$", "The material must be approved before it is marked as posted."],
+    ["^Bogført i SAP sættes, når SAP-dokumentet bogføres \\(Bogfør\\)$", "Posted in SAP is set when the SAP document is posted (Post)."],
     ["^(\\S+) er ikke markeret som bogført i SAP$", "$1 is not marked as posted in SAP."],
     ["^(\\S+) er ikke godkendt$", "$1 is not approved."]
   ],

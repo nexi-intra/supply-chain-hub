@@ -168,10 +168,23 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     }
   }
 
-  async function list(user, id) {
+  /**
+   * Materials of posted documents that still stand as approved: SAP posted them, but the "Bogført i SAP" mark was not
+   * saved then (M: failed). A manager seeing the documents marks them; a failure is logged and tried again next time.
+   */
+  async function markMissedPostings(user, id, rows, docs, role) {
+    if (role !== 'manager') return
+    const approved = new Set(rows.filter(row => row.status === 'approved').map(row => row.material))
+    const materials = [...new Set(docs.filter(doc => doc.status === 'posted').flatMap(doc => (doc.lines || []).map(line => line.material)).filter(material => approved.has(material)))]
+    if (!materials.length) return
+    await counts.markPosted(user, id, materials).catch(error => console.error('CountPoint: could not mark as posted', materials.join(', '), error?.code || error?.message))
+  }
+
+  async function list(user, id, { markMissed = false } = {}) {
     // Every count of the team, not only this one: a journalled result must not wait for its own count to be opened.
     await mergeJournal(user).catch(error => console.error('CountPoint: PI document journal not merged yet', error?.code || error?.message))
-    const { docs, role } = await context(user, id)
+    const { rows, docs, role } = await context(user, id)
+    if (markMissed) await markMissedPostings(user, id, rows, docs, role)
     return {
       system,
       writeEnabled,
@@ -559,7 +572,7 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     return answer(null, doc.docNo, reason, `SAP har kun antallet for ${names(hit)} på ${doc.docNo}. Tjek dokumentet i SAP (MI03).`)
   }
 
-  return { list, create, print, count, post, remove, resolve, check }
+  return { list: (user, id) => list(user, id, { markMissed: true }), create, print, count, post, remove, resolve, check }
 }
 
 module.exports = { createPiDocService }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowCounterClockwise, ArrowUUpLeft, CheckCircle, Checks, Stamp } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowUUpLeft, CheckCircle, Checks } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -86,14 +86,13 @@ export function ApprovalPanel({ id, state, optimistic, person }: PanelProps) {
     return optimistic(patch, write, { onError }).finally(() => setSaving(current => new Set([...current].filter(material => !changed.includes(material)))))
   }
 
-  const set = (material: string, status: 'approved' | 'returned' | 'posted' | 'reset', confirmFoundElsewhere?: string[], comment = '') => {
+  const set = (material: string, status: 'approved' | 'returned' | 'reset', confirmFoundElsewhere?: string[], comment = '') => {
     if (saving.has(material)) return
     if (status === 'returned' && !comment.trim()) { setAsking({ material, action: 'returned' }); return }
     const at = Date.now()
     const current = state.approvals[material]
     const log = current?.unposts?.length ? { unposts: current.unposts } : {}
     const value: Approval = status === 'reset' ? { status: 'open', by: person, at, ...log }
-      : status === 'posted' ? { ...current, status: 'posted', postedBy: person, postedAt: at }
       : { status, comment: comment.trim().slice(0, 300), by: person, at, ...log }
     save({ [material]: value }, () => window.electronWarehouse!.counts.approval({ id, material, status, comment, ...(confirmFoundElsewhere ? { confirmFoundElsewhere } : {}) }), status === 'approved', status === 'approved' ? confirmed => set(material, 'approved', confirmed) : undefined)
   }
@@ -122,7 +121,7 @@ export function ApprovalPanel({ id, state, optimistic, person }: PanelProps) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">{t('Godkendelse pr. materialenummer', 'Approval per material number')}</CardTitle>
-        <CardDescription>{t('Managers godkender slutresultatet og markerer, når differencen er bogført i SAP. Ved godkendelse låses SAP, talt og difference, så nye SAP-tal ikke ændrer dem. Markeringen er kun en note – Optælling bogfører intet.', 'Managers approve the final result and mark when the difference has been posted in SAP. Approval locks SAP, counted and difference, so new SAP figures do not change them. The mark is only a note – Stock count posts nothing.')}</CardDescription>
+        <CardDescription>{t('Managers godkender slutresultatet. Ved godkendelse låses SAP, talt og difference, så nye SAP-tal ikke ændrer dem. Et materiale står som "Bogført i SAP", når dets SAP-dokument er bogført under SAP-dokumenter.', 'Managers approve the final result. Approval locks SAP, counted and difference, so new SAP figures do not change them. A material is shown as "Posted in SAP" when its SAP document has been posted under SAP documents.')}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <UnsentPcsNotice pcs={state.unsentPcs || []} />
@@ -175,7 +174,6 @@ export function ApprovalPanel({ id, state, optimistic, person }: PanelProps) {
                       <td className="px-3 py-1.5">
                         <div className="flex justify-end gap-1" aria-busy={saving.has(item.material) || undefined} title={saving.has(item.material) ? t('Gemmer på M: …', 'Saving on M: …') : undefined}>
                           {(!approval || ['open', 'returned', 'submitted'].includes(approval.status)) && <Button size="sm" disabled={saving.has(item.material) || item.serialLines > 0} onClick={() => set(item.material, 'approved')}><CheckCircle size={16} /> {t('Godkend', 'Approve')}</Button>}
-                          {approval?.status === 'approved' && !withLines && <Button size="sm" variant="secondary" disabled={saving.has(item.material)} onClick={() => set(item.material, 'posted')}><Stamp size={16} /> {t('Bogført i SAP', 'Posted in SAP')}</Button>}
                           {approval?.status !== 'returned' && approval?.status !== 'posted' && <Button size="sm" variant="ghost" disabled={saving.has(item.material)} onClick={() => set(item.material, 'returned')}><ArrowUUpLeft size={16} /> {t('Tilbage', 'Send back')}</Button>}
                           {approval && approval.status !== 'open' && approval.status !== 'posted' && <Button size="sm" variant="ghost" disabled={saving.has(item.material)} onClick={() => set(item.material, 'reset')}>{t('Nulstil', 'Reset')}</Button>}
                           {approval?.status === 'posted' && <Button size="sm" variant="ghost" disabled={saving.has(item.material)} onClick={() => unpost(item.material)}><ArrowCounterClockwise size={16} /> {t('Fortryd bogført', 'Undo posted')}</Button>}

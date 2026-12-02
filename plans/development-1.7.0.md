@@ -37,6 +37,30 @@ Christian trykkede "Bogført i SAP" ved en fejl, og "Fortryd bogført" reagerede
 - [x] Registreret i `src/lib/changelog.ts` under en ny 1.7.0-post.
 - [ ] Christians materiale i den igangværende optælling: kan først fortrydes i appen, når 1.7.0 er udgivet.
 
+## Fase 2b - "Læg antal på" stopper med SAP's Check-fejl (TRR)
+
+Fejl i appen (30.11): `SAP's Check fandt 1 fejl på INT4100-7820-0-R – intet er opdateret. 0000000049 : 0000000049`.
+
+- [x] Fejlen kommer fra serienummertrinnet (`pidoc-serials.vbs`, ZMS_COUNT_SERIAL), ikke fra MI04. MI04 nås aldrig, fordi Check stopper først. Intet er gemt i SAP.
+- [x] Teksten er `SERIAL24 : ERROR_MSG` fra SAP's gitter efter Check. `0000000049` er IKKE et serienummer: det findes ikke i IQ03 og er ikke scannet. Materialets 62 serienumre har alle 18 cifre. Appen har altså ikke sendt det. Det står i SAP's gitter på den række, scriptet læser.
+- [x] Ingen af SAP-dokumentfilerne er ændret siden 1.6.8. 24-cifret-ændringen i 1.6.9 rammer kun scannede numre på præcis 24 cifre.
+- [x] Hypotesen om rækker over 50 holder ikke. Diagnose i PS4 (30.11, dokument 100001034, kun Check, lukket uden Update Count): gitteret har 1000 rækker fra start, 31 synlige. De 62 numre lægges korrekt i række 0 til 61, og Check går igennem uden fejl (SERNR udfyldt, ESTO/TBSC, ingen ERROR).
+- [x] IQ09 i dag (fri og spærret, D301): INT4100-7820-0-R har præcis de 62 numre på D001 fri, ingen på spærret, og `0000000049` findes ingen steder.
+- [ ] Det, Christians app sendte, var altså ikke de 62 numre, eller SAP svarede anderledes på det tidspunkt. 1.6.9 gemmer ikke listen eller fejlene, så det kan ikke ses bagefter.
+- [ ] Næste skridt: Christian prøver "Læg antal på" igen. Går det igennem, var fejlen forbigående. Kommer den igen, skal listen findes frem.
+- [ ] 1.7.0: skriv SAP's Check-fejl (række, SERIAL24, SERNR, ERROR_MSG) og antal sendte numre i main.log, så næste fejl kan forklares.
+
+## Fase 2c - "Bogført i SAP" kun fra SAP-dokumenter
+
+Knappen "Bogført i SAP" i Godkendelse er fra før SAP-dokumenterne. Et forkert tryk blokerer materialet: det kan ikke komme på et SAP-dokument (kun Godkendt), og står det allerede på et dokument, kan det ikke fortrydes. Besluttet 02.12 (Jacob): knappen fjernes, og bogførte dokumenter retter selv manglende markeringer. "Fortryd bogført" bliver til gamle fejltryk.
+
+- [x] Backend: `setApproval` afviser `status: 'posted'` (APPROVAL_INVALID, "Bogført i SAP sættes, når SAP-dokumentet bogføres (Bogfør)"). Tests, der brugte den vej, bruger `markPosted`.
+- [x] Automatisk rettelse: når en manager åbner SAP-dokumenterne (`pidocs:list`), markeres materialer på bogførte dokumenter, der stadig står som Godkendt, med `markPosted`. Fejler det, vises listen alligevel. Ikke ved de interne opslag efter Bogfør og afklaring, som selv markerer.
+- [x] Godkendelse: knappen er fjernet, og teksten over tabellen siger, at "Bogført i SAP" kommer fra SAP-dokumenter.
+- [x] SAP-dokumenter: beskeden ved en mislykket markering siger, at den sættes af sig selv næste gang.
+- [x] Changelog og tests: tsc 0 fejl, test:warehouse 1118 bestået (1 skip), vitest 1887 bestået (1 skip).
+- [ ] Afprøv i dev-vinduet (kræver genstart af Electron for backend-delen).
+
 ## Fase 3 - åbne Optælling-punkter fra 1.6.9
 
 - [ ] TRR-tilføjelser (blocked for TRR, eksport af serienumre, fælles import af materialedokument, 24-cifrede serienumre): afprøvning med QS4. Se Step 5 i `plans/optaelling-trr-tilfoejelser-plan.md`.

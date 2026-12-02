@@ -96,6 +96,13 @@ describe('ApprovalPanel without window.prompt (Electron)', () => {
     expect(unpost).not.toHaveBeenCalled()
   })
 
+  it('has no "Bogført i SAP" button: that status comes from posting the SAP document', () => {
+    current = stateWith({ 'R162-0717': { status: 'approved', by: person, at: 1 } as Approval })
+    render()
+    expect(button('Bogført i SAP')).toBeUndefined()
+    expect(button('Nulstil')).toBeDefined()
+  })
+
   it('"Tilbage" asks why in the app and sends the material back with the comment', async () => {
     current = stateWith({ 'R162-0717': { status: 'submitted', by: person, at: 1 } as Approval })
     render()

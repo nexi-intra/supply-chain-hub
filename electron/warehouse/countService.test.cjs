@@ -268,7 +268,7 @@ test('closing stops counting; only the owner can close and reopen', async () => 
   assert.equal((await anna.scan(ANNA, id, { serial: 'N2', place: 'A1.1' })).outcome, 'found')
 })
 
-test('managers approve per material, mark posted in SAP and maintain storage rules', async () => {
+test('managers approve per material, "Bogført i SAP" only comes from SAP documents, and managers maintain storage rules', async () => {
   const ctx = setup()
   const anna = ctx.service('pc1')
   const mona = ctx.service('pc3')
@@ -277,7 +277,10 @@ test('managers approve per material, mark posted in SAP and maintain storage rul
   await assert.rejects(mona.setApproval(MONA, id, { material: 'R162-0717', status: 'posted' }), { code: 'APPROVAL_INVALID' })
   await assert.rejects(mona.setApproval(MONA, id, { material: 'R162-0717', status: 'returned' }), { code: 'APPROVAL_INVALID' })
   await mona.setApproval(MONA, id, { material: 'r162-0717', status: 'approved' })
-  const posted = await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'posted' })
+  await assert.rejects(mona.setApproval(MONA, id, { material: 'R162-0717', status: 'posted' }), { code: 'APPROVAL_INVALID' }, 'never by hand, also when approved')
+  assert.equal((await ctx.repo.getApprovals('TCD', id))['R162-0717'].status, 'approved')
+  await mona.markPosted(MONA, id, ['R162-0717'])
+  const posted = (await ctx.repo.getApprovals('TCD', id))['R162-0717']
   assert.equal(posted.postedBy.name, 'Mona')
   assert.equal(posted.by.name, 'Mona')
   await assert.rejects(anna.setRule(ANNA, { sloc: 'D006', kinds: ['new'] }), { code: 'MANAGER_ONLY' })
@@ -859,7 +862,7 @@ test('a manager locks the status when every count is closed and every material a
   await mona.setApproval(MONA, id, { material: 'INT4300-4921-0', status: 'approved' })
   await mona.setApproval(MONA, id, { material: 'INT4300-4921-0-R', status: 'approved' })
   await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'approved' })
-  await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'posted' })
+  await mona.markPosted(MONA, id, ['R162-0717'])
   checklist = await mona.statusChecklist(MONA, 'st0open1')
   assert.equal(checklist.ready, true)
   await assert.rejects(anna.lockStatus(ANNA, 'st0open1'), { code: 'MANAGER_ONLY' })
@@ -1026,7 +1029,8 @@ test('approval freezes a material: fetching SAP again or counting afterwards doe
   assert.equal(typeof row(state).frozenAt, 'number')
 
   await assert.rejects(anna.saveLine(ANNA, id, { place: 'A1.2', material: 'R162-0717', qty: 5 }), { code: 'MATERIAL_APPROVED' }, 'an approved material is not counted any more')
-  assert.equal((await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'posted' })).frozen[0].diff, -3, 'posting keeps the frozen numbers')
+  await mona.markPosted(MONA, id, ['R162-0717'])
+  assert.equal((await ctx.repo.getApprovals('TCD', id))['R162-0717'].frozen[0].diff, -3, 'posting keeps the frozen numbers')
 
   // A posted material is final: the counted-after numbers never go into a second correction in SAP.
   const postedMessage = 'R162-0717 er bogført i SAP og kan ikke ændres. Lav en ny optælling, hvis der skal rettes mere.'
@@ -1064,7 +1068,7 @@ test('a wrong "Bogført i SAP" mark is undone only by a manager, with a reason a
   ctx.tick(2000)
   await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'approved' })
   await assert.rejects(mona.undoPosted(MONA, id, { material: 'R162-0717', reason: 'Fejl' }), { code: 'APPROVAL_INVALID' }, 'only a posted material can be undone')
-  await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'posted' })
+  await mona.markPosted(MONA, id, ['R162-0717'])
   ctx.tick(1000)
 
   await assert.rejects(anna.undoPosted(ANNA, id, { material: 'R162-0717', reason: 'Fejl' }), { code: 'MANAGER_ONLY' })
@@ -1090,7 +1094,7 @@ test('a wrong "Bogført i SAP" mark is undone only by a manager, with a reason a
   const reset = await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'reset' })
   assert.deepEqual([reset.status, reset.unposts], ['open', [firstUndo]], 'reset is allowed again and keeps the log')
   assert.deepEqual((await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'approved' })).unposts, [firstUndo])
-  await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'posted' })
+  await mona.markPosted(MONA, id, ['R162-0717'])
   ctx.tick(1000)
   const second = await mona.undoPosted(MONA, id, { material: 'R162-0717', reason: 'Igen forkert' })
   assert.deepEqual(second.unposts.map(entry => entry.reason), ['Trykket ved en fejl', 'Igen forkert'], 'a second undo is added, not overwriting the first')
@@ -1142,7 +1146,7 @@ test('a "Bogført i SAP" made on another PC after this PC read the approvals sti
     storeFor: ctx.storeFor, fetcher: ctx.fetcher, journalsDir: path.join(ctx.root, 'local-pc2'), deviceId: 'pc2',
     now: () => ctx.clock.now, newId: () => crypto.randomUUID(), journalOptions: { autoFlush: false },
   })
-  await mona.setApproval(MONA, id, { material: 'R162-0717', status: 'posted' })
+  await mona.markPosted(MONA, id, ['R162-0717'])
 
   for (const status of ['reset', 'returned', 'approved']) {
     await assert.rejects(pc2.setApproval(MONA, id, { material: 'R162-0717', status, comment: 'Tæl igen' }), { code: 'COUNT_MATERIAL_POSTED' }, `${status} sees the post under the lock`)
@@ -1546,7 +1550,6 @@ test('a material approved with a quantity line (older client) gets no document q
   }
   const piDocsOf = counts => createPiDocService({ counts, repo: ctx.repo, roles: { roleOf: async user => (user.countAdmin ? 'admin' : user.role) }, writer, system: 'QS4', now: () => ctx.clock.now })
   await assert.rejects(piDocsOf(mona).create(MONA, id, { materials: [terminal.material], sloc: 'D000', stockType: 'unrestricted' }), refused)
-  await assert.rejects(mona.setApproval(MONA, id, { material: terminal.material, status: 'posted' }), refused)
   // SAP posted a document for it anyway (made before this rule): marked as posted, and reported for the warning.
   const before = (await ctx.repo.getApprovals('TCD', id))[terminal.material]
   assert.deepEqual(await mona.markPosted(MONA, id, [terminal.material]), { posted: [terminal.material], skipped: [], serialLines: [terminal.material], already: [] })
@@ -1580,7 +1583,7 @@ test('a material approved with a quantity line (older client) gets no document q
   assert.deepEqual([rowOf(doc).docQty, rowOf(doc).serialLinesAtApproval, rowOf(doc).expectedQty], [1, false, 1])
   assert.deepEqual((await mona.copySerials(MONA, id, { ...terminal, forDoc: true })).serials, ['N1'])
   await piDocsOf(mona).create(MONA, id, { materials: [terminal.material], sloc: 'D000', stockType: 'unrestricted' })
-  assert.equal((await mona.setApproval(MONA, id, { material: terminal.material, status: 'posted' })).status, 'posted')
+  assert.deepEqual((await mona.markPosted(MONA, id, [terminal.material])).posted, [terminal.material])
 })
 
 test('count document: SAP stock of the day + the approved difference; fetched by a manager or the owner, read by everyone', async () => {
