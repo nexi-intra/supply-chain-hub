@@ -129,6 +129,8 @@ function createPiDocWriter({ bridge, runScript, clipboard, system, expected = { 
     return exclusiveWrite(onWaiting, async (dir, onLine) => {
       await fs.promises.writeFile(path.join(dir, 'serials.txt'), list.join('\r\n'), 'utf8')
       const result = lastJsonLine(await runWaiting('pidoc-serials', [system, String(docNo), String(year), String(material).toUpperCase(), dir, 'serials.txt', 'errors.txt', String(waitSeconds)], { timeoutMs: (waitSeconds + 300) * 1000, onLine }))
+      // SAP has counted the item already (an earlier "Update Count" that was not remembered): its numbers, for the caller to compare.
+      if (result?.error === 'already-counted') return { counted: parseSapNumber(result.counted) || 0, serials: parseSapNumber(result.serials) || 0, newSerials: 0, alreadyCounted: true }
       if (result?.error === 'check-errors') {
         const errors = (await fs.promises.readFile(path.join(dir, 'errors.txt'), 'utf8').catch(() => '')).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean).map(line => { const [serial, message] = line.split('\t'); return { serial, message: message || '' } })
         const shown = errors.slice(0, 5).map(item => `${item.serial}: ${item.message}`).join('; ')

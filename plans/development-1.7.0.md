@@ -50,6 +50,19 @@ Fejl i appen (30.11): `SAP's Check fandt 1 fejl på INT4100-7820-0-R – intet e
 - [ ] Næste skridt: Christian prøver "Læg antal på" igen. Går det igennem, var fejlen forbigående. Kommer den igen, skal listen findes frem.
 - [ ] 1.7.0: skriv SAP's Check-fejl (række, SERIAL24, SERNR, ERROR_MSG) og antal sendte numre i main.log, så næste fejl kan forklares.
 
+## Fase 2d - "Læg antal på" giver `serial-screen-changed` (TRR, 100001099)
+
+Oliver, 02.12: `ZMS_COUNT_SERIAL fejlede: serial-screen-changed` på INT4100-7883-0-R, dokument 100001099.
+
+- [x] Diagnose i PS4 (kun visning, intet indtastet): ZMS_COUNT_SERIAL viser materialet som talt (`XZAEL=X`, `MENGE=57`, `SERNR_COUNT=57`). Serienummerknappen giver vinduet "Error: Inventory count document item has been counted." i stedet for serienummerskærmen, og det melder scriptet som `serial-screen-changed`.
+- [x] IQ09 i dag: 57 serienumre på D001 fri lager, 0 på spærret. SAP's optælling ser rigtig ud.
+- [x] Årsag i appen: dokumentet står stadig som Udskrevet uden materialet under `entered`, så "Læg antal på" prøver serienumrene igen. Der er ingen vej i appen ud af det: Afklar kræver status Ukendt, og Slet giver ikke mening for et talt dokument.
+- [x] Hvorfor blev første forsøg ikke husket? Ukendt. Oliver har ikke beskrevet det første forsøg, og 1.6.9 logger det ikke.
+- [x] Rettelse: `pidoc-serials.vbs` læser `XZAEL` før serienummerknappen og svarer `already-counted` med SAP's MENGE og SERNR_COUNT. `enterSerials` giver `alreadyCounted: true`, og `piDocs.count` husker materialet, når SAP's antal er listens. Ellers PIDOC_NOT_COUNTED "SAP har allerede talt X på M, men listen har Y serienumre. Tjek dokumentet i SAP (MI03)". `serial-screen-changed` siger nu også, hvad SAP viste.
+- [x] Verifikation: tsc 0 fejl, test:warehouse 1122 bestået (1 skip), vitest 1887 bestået (1 skip). Det rettede script kørt mod 100001099 i PS4 svarer `{"ok":false,"error":"already-counted","counted":"57","serials":"57"}` uden at åbne serienummerskærmen.
+- [ ] Oliver: i 1.7.0 "Hent dagens SAP-tal" og "Læg antal på" igen på 100001099. Dokumentet skal ende som Talt, og derefter Bogfør.
+- [ ] Senere: MI04-scriptet har formentlig samme problem for antalsmaterialer, der allerede er talt. Ikke undersøgt.
+
 ## Fase 2c - "Bogført i SAP" kun fra SAP-dokumenter
 
 Knappen "Bogført i SAP" i Godkendelse er fra før SAP-dokumenterne. Et forkert tryk blokerer materialet: det kan ikke komme på et SAP-dokument (kun Godkendt), og står det allerede på et dokument, kan det ikke fortrydes. Besluttet 02.12 (Jacob): knappen fjernes, og bogførte dokumenter retter selv manglende markeringer. "Fortryd bogført" bliver til gamle fejltryk.

@@ -6,11 +6,12 @@
 ' press "Update Count" (or "Update Count + Create new"); then leaves the document so it is not locked for posting.
 ' outFile: one line per serial with an error: serial<TAB>message. Output: {"ok":true,"message":"..","newSerials":N}
 ' or {"ok":false,"error":"..","errors":N}; "timedOut":true when the wait timed out (the item is read back all the same).
+' An item SAP has counted already: {"ok":false,"error":"already-counted","counted":"<MENGE>","serials":"<SERNR_COUNT>"}.
 Option Explicit
 On Error Resume Next
 
 Dim systemName, docNo, year, material, outDir, inFile, outFile, waitSeconds, app, conn, base, s, i, before, beforeIds, ownId, client
-Dim fso, serials, count, grid, list, row, errorsFound, newSerials, stream, message, text, timedOut, counted, comma, menge
+Dim fso, serials, count, grid, list, row, errorsFound, newSerials, stream, message, text, timedOut, counted, comma, menge, countedFlag, shown
 
 Function JsonText(value)
   Dim t
@@ -235,11 +236,27 @@ For i = 0 To list.RowCount - 1
   If UCase(list.GetCellValue(i, "MATNR")) = material Then row = i
 Next
 If row < 0 Then Finish False, "item-not-found", ""
+' Counted already (an earlier "Update Count" the app could not remember): SAP refuses the serial screen with "Inventory
+' count document item has been counted", so SAP's numbers are answered instead. Read before the If: under On Error Resume
+' Next an error in an If condition would run the Then branch.
+countedFlag = ""
+countedFlag = list.GetCellValue(row, "XZAEL")
+Err.Clear
+If countedFlag = "X" Then Finish False, "already-counted", ",""counted"":" & JsonText(list.GetCellValue(row, "MENGE")) & ",""serials"":" & JsonText(list.GetCellValue(row, "SERNR_COUNT"))
 list.selectedRows = CStr(row)
 s.findById("wnd[0]/tbar[1]/btn[22]").press
 WaitIdle
 Set grid = SerialGrid()
-If Err.Number <> 0 Then Err.Clear : Finish False, "serial-screen-changed", ""
+If Err.Number <> 0 Then
+  ' What SAP showed instead (a popup's text, else the status bar), so the error says why.
+  Err.Clear
+  shown = ""
+  shown = s.findById("wnd[1]/usr/txtRSTABL-TXT1").Text
+  Err.Clear
+  If Len(shown) = 0 Then shown = s.findById("wnd[0]/sbar").Text
+  Err.Clear
+  Finish False, "serial-screen-changed: " & shown, ""
+End If
 If Len(grid.GetCellValue(0, "SERIAL24")) > 0 Or Len(grid.GetCellValue(0, "SERNR")) > 0 Then Finish False, "serials-already-entered", ""
 
 ' Fill: "Add lines" gives 1000 more rows each time.

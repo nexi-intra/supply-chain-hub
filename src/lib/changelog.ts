@@ -12,6 +12,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     items: [
       'Optælling: "Fortryd bogført" virker nu. Du skriver årsagen i et vindue i appen, og materialet står derefter som Godkendt. Det samme gælder "Tilbage" i Godkendelse og "Ret antal" på en tællelinje',
       'Optælling: knappen "Bogført i SAP" i Godkendelse er fjernet. Et materiale står som "Bogført i SAP", når dets SAP-dokument bogføres under SAP-dokumenter, så et forkert tryk ikke længere kan holde materialet ude af SAP-dokumenterne',
+      'Optælling: har SAP allerede talt serienumrene på et dokument, går "Læg antal på" videre, når antallet passer, i stedet for at stoppe med en fejl',
     ],
   },
   {

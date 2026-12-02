@@ -316,6 +316,27 @@ test('serials: SAP\'s counted quantity is read as a SAP number; a count that dif
   await assert.rejects(writer.enterSerials({ docNo: '105000893', year: '2026', material: 'INT1-0', serials: ['S1'] }), { code: 'PIDOC_NOT_COUNTED', message: 'PIDOC_NOT_COUNTED: INT1-0 står ikke som talt i SAP' })
 })
 
+test('serials: an item SAP has counted already comes back with SAP\'s numbers instead of failing', async () => {
+  let next
+  const runScript = async () => JSON.stringify(next)
+  const writer = writerFor({ runScript, clipboard: null, system: 'QS4', waitSeconds: 300 })
+  next = { ok: false, error: 'already-counted', counted: '57', serials: '57' }
+  assert.deepEqual(await writer.enterSerials({ docNo: '100001099', year: '2026', material: 'INT4100-7883-0-R', serials: ['S1'] }), { counted: 57, serials: 57, newSerials: 0, alreadyCounted: true })
+  next = { ok: false, error: 'already-counted', counted: '1.234', serials: '1234' }
+  assert.equal((await writer.enterSerials({ docNo: '100001099', year: '2026', material: 'INT1-0', serials: ['S1'] })).counted, 1234)
+})
+
+test('pidoc-serials.vbs answers already-counted before it opens the serial screen, and names what SAP showed when that screen does not come', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'sap', 'pidoc-serials.vbs'), 'utf8')
+  const found = source.indexOf('If row < 0 Then Finish False, "item-not-found", ""')
+  const read = source.indexOf('countedFlag = list.GetCellValue(row, "XZAEL")')
+  const answered = source.indexOf('If countedFlag = "X" Then Finish False, "already-counted"')
+  const pressed = source.indexOf('s.findById("wnd[0]/tbar[1]/btn[22]").press')
+  assert.ok(found > 0 && read > found && answered > read && pressed > answered)
+  assert.match(source, /Finish False, "serial-screen-changed: " & shown, ""/)
+  assert.match(source, /^Dim [^\r\n]*\bcountedFlag, shown\b/m, 'declared (Option Explicit)')
+})
+
 test('pidoc-serials.vbs compares SAP\'s counted quantity with the serials sent as text, independent of the Windows locale', () => {
   const source = fs.readFileSync(path.join(__dirname, 'sap', 'pidoc-serials.vbs'), 'utf8')
   const marked = source.indexOf('If list.GetCellValue(row, "XZAEL") <> "X" Then Finish False, "not-counted", ""')

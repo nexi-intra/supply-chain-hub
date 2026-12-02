@@ -269,6 +269,21 @@ test('SAP counting another quantity than the serials sent stops the count; the m
   assert.equal(stored().D6.entered, undefined, 'a retry does not skip it')
 })
 
+test('a material SAP has counted already (an earlier "Læg antal på" that was not remembered) is remembered when SAP has the list\'s number', async () => {
+  const { service, calls, stored } = serialSetup(request => (request.material === 'INT1-0' ? { counted: 2, serials: 2, newSerials: 0, alreadyCounted: true } : { counted: request.serials.length, serials: request.serials.length, newSerials: 0 }))
+  await service.count(ANNA, 'c1', 'D6')
+  assert.deepEqual(calls, [['serials', 'INT1-0'], ['serials', 'INT2-0']])
+  assert.equal(stored().D6.status, 'counted')
+  assert.deepEqual([stored().D6.entered['INT1-0'].qty, stored().D6.entered['INT2-0'].qty], [2, 1])
+})
+
+test('a material SAP has counted already with another number stops the count and asks for MI03', async () => {
+  const { service, calls, stored } = serialSetup(() => ({ counted: 3, serials: 3, newSerials: 0, alreadyCounted: true }))
+  await assert.rejects(service.count(ANNA, 'c1', 'D6'), { code: 'PIDOC_NOT_COUNTED', message: 'PIDOC_NOT_COUNTED: SAP har allerede talt 3 på INT1-0, men listen har 2 serienumre. Tjek dokumentet i SAP (MI03)' })
+  assert.deepEqual(calls, [['serials', 'INT1-0']])
+  assert.equal(stored().D6.entered, undefined)
+})
+
 test('an unknown SAP state is passed on as it is; nothing is marked counted and SAP is not asked again', async () => {
   const unknown = Object.assign(new Error('PIDOC_UNKNOWN: Optælling ved ikke, om SAP har gemt. Tjek dokumentet i SAP (MI03).'), { code: 'PIDOC_UNKNOWN' })
   const { service, calls, stored } = serialSetup(request => { if (request.material === 'INT2-0') throw unknown; return { counted: request.serials.length, serials: request.serials.length, newSerials: 0 } })
