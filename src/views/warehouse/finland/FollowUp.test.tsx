@@ -72,7 +72,10 @@ describe('Finlandsforsendelser: Opfølgning', () => {
     expect(html).toContain('27-11 12.05')
     expect(html.indexOf('Recipient not home')).toBeLessThan(html.indexOf('Delivered'))
     expect(html).toContain('placeholder="27-11-2026"')
-    expect(html).toContain('placeholder="1st attempt within SLA (25-11)"')
+    // Comment is never filled by itself: nShift's comment is a choice to press, not a placeholder used on Enter.
+    expect(html).not.toContain('placeholder="1st attempt within SLA (25-11)"')
+    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>1st attempt within SLA \(25-11\)<\/button>/)
+    expect(html).toContain('forslag fra nShift, tryk på det for at bruge det')
     expect(html).toContain('forslag fra nShift')
     expect(button(html, 'Opdater status')).not.toContain('disabled=""')
     expect(detail(row({ courier: 'DSV', nshift }), { onUpdateStatus: noop })).not.toContain('Opdater status')

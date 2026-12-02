@@ -608,6 +608,8 @@ function createFinlandService({ shared, excel, fetchParcels, isAdmin, nshift = n
         const proposed = { expected: r.suggestedExpected, ...r.nshift.suggestion }
         const wanted = {}
         for (const field of FIELDS) {
+          // Comment is never filled by itself, as on Enter (src/views/warehouse/finland/followUpLogic.ts).
+          if (field === 'comment') continue
           const value = field === 'sla' ? proposedSla(r, wanted) : proposed[field]
           if (value && !String(r.effective[field] ?? '').trim() && !(field in touched) && !kept.includes(field)) wanted[field] = value
         }

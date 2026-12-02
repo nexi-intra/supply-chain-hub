@@ -861,7 +861,7 @@ test('apply suggestions makes drafts, never sheet writes', async () => {
   assert.equal(updatedAt, FETCHED_AT)
   assert.deepEqual(draft, {
     delivery: '82100001', tracking: pn(1), pickedUp: '2026-11-20', workbookUrl: STANDARD_WORKBOOK_URL, slaManual: false, original: BLANK,
-    fields: { expected: '2026-11-24', received: '2026-11-23', sla: 'OK', comment: 'Delay Finland, Vanta term', terminal: 'Vantaa' },
+    fields: { expected: '2026-11-24', received: '2026-11-23', sla: 'OK', terminal: 'Vantaa' },
   })
   assert.deepEqual(await shared.drafts(ANNA.email).all(), [])
   // Saving in the sheet is still its own step.

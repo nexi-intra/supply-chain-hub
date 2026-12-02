@@ -158,6 +158,9 @@ export function FollowUpDetail({ row: r, form, hasDay, comments, onChange, onDat
   const othersWarning = othersOnParcel(r.othersPending)
   // What Enter would fill in, shown grey in the empty fields.
   const preview = applySuggestions(form, r).values
+  // nShift's comment first among the choices: never filled in by itself, only when pressed.
+  const suggestedComment = r.nshift?.suggestion?.comment || ''
+  const commentChoices = suggestedComment && !comments.includes(suggestedComment) ? [suggestedComment, ...comments] : comments
   const canUpdate = !!onUpdateStatus && (r.courier === 'Postnord' || r.courier === 'DHL')
 
   const dateField = (field: 'expected' | 'received', suggestion: string, autofocus = false) => (
@@ -245,11 +248,11 @@ export function FollowUpDetail({ row: r, form, hasDay, comments, onChange, onDat
         </Field>
       )}
 
-      <Field label="Comment" hint={!v.comment && preview.comment ? t('forslag fra nShift, bliver brugt når du går videre', 'suggestion from nShift, used when you move on') : undefined}>
+      <Field label="Comment" hint={!v.comment && suggestedComment ? t('forslag fra nShift, tryk på det for at bruge det', 'suggestion from nShift, press it to use it') : undefined}>
         <div className="flex flex-wrap gap-1.5">
-          {comments.map(c => <Choice key={c} on={v.comment === c} onClick={() => onChange('comment', v.comment === c ? '' : c)}>{c}</Choice>)}
+          {commentChoices.map(c => <Choice key={c} on={v.comment === c} onClick={() => onChange('comment', v.comment === c ? '' : c)}>{c}</Choice>)}
         </div>
-        <CommitInput key={`${form.id}-comment`} value={v.comment || ''} onCommit={text => onChange('comment', text.trim())} aria-label="Comment" maxLength={300} placeholder={!v.comment ? preview.comment || undefined : undefined} />
+        <CommitInput key={`${form.id}-comment`} value={v.comment || ''} onCommit={text => onChange('comment', text.trim())} aria-label="Comment" maxLength={300} />
       </Field>
 
       <div className="flex gap-2 pt-2">

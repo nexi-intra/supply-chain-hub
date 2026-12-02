@@ -116,10 +116,11 @@ export function changeField(form: FollowUpForm, r: FinlandFollowUpRow, field: Fi
   return next
 }
 
-const NSHIFT_FIELDS = ['received', 'terminal', 'comment'] as const
+// Comment is never filled by itself (Klaus, 30.11): nShift's comment is shown as a choice to press in FollowUpDetail.
+const NSHIFT_FIELDS = ['received', 'terminal'] as const
 
 /**
- * Suggestions become changes only when the person moves on. nShift's Received, Terminal and Comment fill only empty
+ * Suggestions become changes only when the person moves on. nShift's Received and Terminal fill only empty
  * fields the person has not changed. SLA is only worked out again when a date was changed now (by the person, or as
  * the suggested Expected), or when it is empty; a Received filled from nShift is not such a change, so an SLA already
  * in the sheet or set by hand is kept. nShift's SLA wins over the date rule while the dates are nShift's.
@@ -167,6 +168,7 @@ export function suggestionList(rows: FinlandFollowUpRow[], day: string | null, f
     const proposed: Partial<Record<FinlandFollowUpField, string | null>> = { expected: r.suggestedExpected, ...r.nshift.suggestion }
     const fields: Partial<FinlandFollowUp> = {}
     for (const field of FIELDS) {
+      if (field === 'comment') continue
       const value = field === 'sla' ? proposedSla(r, fields) : proposed[field]
       const empty = !String(r.effective[field] ?? '').trim()
       const changed = String(r.effective[field] ?? '') !== String(r.sheet[field] ?? '') || touchedNow.includes(field)

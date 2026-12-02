@@ -60,8 +60,19 @@ Oliver, 02.12: `ZMS_COUNT_SERIAL fejlede: serial-screen-changed` på INT4100-788
 - [x] Hvorfor blev første forsøg ikke husket? Ukendt. Oliver har ikke beskrevet det første forsøg, og 1.6.9 logger det ikke.
 - [x] Rettelse: `pidoc-serials.vbs` læser `XZAEL` før serienummerknappen og svarer `already-counted` med SAP's MENGE og SERNR_COUNT. `enterSerials` giver `alreadyCounted: true`, og `piDocs.count` husker materialet, når SAP's antal er listens. Ellers PIDOC_NOT_COUNTED "SAP har allerede talt X på M, men listen har Y serienumre. Tjek dokumentet i SAP (MI03)". `serial-screen-changed` siger nu også, hvad SAP viste.
 - [x] Verifikation: tsc 0 fejl, test:warehouse 1122 bestået (1 skip), vitest 1887 bestået (1 skip). Det rettede script kørt mod 100001099 i PS4 svarer `{"ok":false,"error":"already-counted","counted":"57","serials":"57"}` uden at åbne serienummerskærmen.
-- [ ] Oliver: i 1.7.0 "Hent dagens SAP-tal" og "Læg antal på" igen på 100001099. Dokumentet skal ende som Talt, og derefter Bogfør.
+- [x] 02.12: 100001099 sat til Talt med et engangsscript (appens egen `store.cjs` og `countRepository`, under filens lås), efter Jacobs valg. Kontrolleret før: Udskrevet, kun INT4100-7883-0-R, godkendt 57/57 uden manglende serienumre, dagens SAP-tal 57. Noten `repairedBy` står på dokumentet.
+- [ ] En manager trykker Bogfør på 100001099 (MI20), så materialet bliver "Bogført i SAP".
 - [ ] Senere: MI04-scriptet har formentlig samme problem for antalsmaterialer, der allerede er talt. Ikke undersøgt.
+
+## Fase 2e - Finlandsforsendelser: Comment udfyldes ikke af sig selv
+
+Klaus (30.11): når han går kollierne igennem i Opfølgning, sættes en grund som "1 ekstra day in Køge" på af sig selv, og han skal trykke den væk. Besluttet 02.12 (Jacob): ingen grund må være udfyldt på forhånd.
+
+- [x] Årsag: `applySuggestions` (Enter, "Næste") fyldte et tomt Comment med nShifts forslag. Det samme gjorde "Brug forslagene for alle leverede kolli på dagen" (`suggestionList` og `applySuggestions` i `electron/warehouse/finland/service.cjs`).
+- [x] Comment er taget ud af alle automatiske forslag. Received, SLA, Expected og Terminal virker som før.
+- [x] nShifts forslag til Comment står først blandt knapperne ved Comment med teksten "forslag fra nShift, tryk på det for at bruge det". Det er ikke længere pladsholder i feltet.
+- [x] Changelog. Tests: tsc 0 fejl, test:warehouse 1122 bestået (1 skip), vitest 1887 bestået (1 skip).
+- [ ] Klaus afprøver i 1.7.0.
 
 ## Fase 2c - "Bogført i SAP" kun fra SAP-dokumenter
 

@@ -86,11 +86,12 @@ const NSHIFT = (suggestion: Partial<NonNullable<FinlandFollowUpRow['nshift']>['s
 describe('Opfølgning: suggestions from nShift', () => {
   afterEach(() => setWarehouseLanguage('da'))
 
-  it('nShift suggestions fill only empty fields', () => {
+  it('nShift suggestions fill only empty fields, never Comment', () => {
     const r = row({ nshift: NSHIFT() })
     expect(wantedOf(applySuggestions(openForm(r), r))).toEqual({
-      expected: '2026-11-26', received: '2026-11-27', terminal: 'Vantaa', comment: '1st attempt within SLA (25-11)', sla: 'OK',
+      expected: '2026-11-26', received: '2026-11-27', terminal: 'Vantaa', sla: 'OK',
     })
+    expect(applySuggestions(openForm(r), r).values.comment).toBe('')
     const values = { ...BLANK, received: '2026-11-26', terminal: 'Turku', comment: 'Ring' }
     const filled = row({ nshift: NSHIFT(), sheet: values, effective: values })
     expect(wantedOf(applySuggestions(openForm(filled), filled))).toEqual({ expected: '2026-11-26', sla: 'OK' })
@@ -110,11 +111,11 @@ describe('Opfølgning: suggestions from nShift', () => {
     expect(applySuggestions(own, r).values.sla).toBe('NOK')
     const values = { ...BLANK, expected: '2026-11-26', received: '2026-11-27', sla: 'NOK' }
     const inSheet = row({ nshift: NSHIFT(), sheet: values, effective: values })
-    expect(wantedOf(applySuggestions(openForm(inSheet), inSheet))).toEqual({ terminal: 'Vantaa', comment: '1st attempt within SLA (25-11)' })
+    expect(wantedOf(applySuggestions(openForm(inSheet), inSheet))).toEqual({ terminal: 'Vantaa' })
     // A Received filled from nShift is not a date the person changed: the SLA in the sheet stays.
     const noReceived = { ...BLANK, expected: '2026-11-26', sla: 'NOK' }
     const slaInSheet = row({ nshift: NSHIFT(), sheet: noReceived, effective: noReceived })
-    expect(wantedOf(applySuggestions(openForm(slaInSheet), slaInSheet))).toEqual({ received: '2026-11-27', terminal: 'Vantaa', comment: '1st attempt within SLA (25-11)' })
+    expect(wantedOf(applySuggestions(openForm(slaInSheet), slaInSheet))).toEqual({ received: '2026-11-27', terminal: 'Vantaa' })
   })
 
   it('without nShift the old behaviour is unchanged', () => {
@@ -139,7 +140,7 @@ describe('Opfølgning: suggestions from nShift', () => {
     ]
     const list = suggestionList(rows, '2026-11-24')
     expect(list.map(x => x.row.delivery)).toEqual(['82100001', '82100002', '82100007'])
-    expect(list[0].fields).toEqual({ expected: '2026-11-26', received: '2026-11-27', sla: 'OK', comment: '1st attempt within SLA (25-11)', terminal: 'Vantaa' })
+    expect(list[0].fields).toEqual({ expected: '2026-11-26', received: '2026-11-27', sla: 'OK', terminal: 'Vantaa' })
     expect(list[1].fields).toEqual({ received: '2026-11-27', sla: 'OK', terminal: 'Vantaa' })
     // A comment the person cleared is their choice, as a field touched in the open form.
     expect(list[2].fields).toEqual({ expected: '2026-11-26', received: '2026-11-27', sla: 'OK', terminal: 'Vantaa' })
