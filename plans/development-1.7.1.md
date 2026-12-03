@@ -57,7 +57,8 @@ To forskellige ting giver advarsler (og en tredje viste sig undervejs, se C):
 
 ## Fase 4 - senere, kun efter godkendelse
 
-- [ ] Releasebuild 1.7.1 (`npm.cmd run electron:build`).
+- [x] Releasebuild 1.7.1 (03.12.2026, godkendt af Jacob): `develop/1.7.1` ved `144b9b2`, `npm.cmd run electron:build`, `release/Supply Chain Hub-1.7.1-win.zip` (242.810.916 bytes, SHA-256 `c823715bf8255979555dd8e6cacc36c6df13689e870b2e2ba12241d00eb5f3a3`). Tests før build: tsc 0 fejl, node-tests 2561 bestået (1 skip), vitest 1916 bestået (1 skip). CodeQL på PR #21 (`144b9b2`) grøn: kun de fire afviste fund. app.asar kontrolleret for version 1.7.1 og rettelserne. `verify-packaged-release` ikke kørt, fordi Supply Chain Hub 1.7.0 kørte på PC'en.
+- 1.7.1 udgives KUN på GitHub. Den lægges ikke ud på opdateringsdrevet på M: (Jacobs beslutning 03.12). Kollegerne bliver på 1.7.0, til 1.7.2 er klar.
 - [ ] GitHub-release og push af `develop/1.7.1`, `release/1.7.1` og tag `v1.7.1`. Brug den fulde commit-id til `github-ops.cjs release` (den korte gav 422).
 - [ ] Udgiv zip'en på opdateringsdrevet på M: (brugerens trin).
 

@@ -66,8 +66,8 @@ Udført 03.12.2026 (godkendt af Jacob). De fire fund er afvist på GitHub med be
 
 ## Fase 4 - verifikation og fletning (kun efter godkendelse)
 
-- [ ] Push `develop/1.7.1`, og lad CodeQL scanne en PR. Alle fund skal være væk eller afvist med begrundelse.
-- [ ] Releasebuild og GitHub-release af 1.7.1 (se fase 4 i `development-1.7.1.md`).
+- [x] Push `develop/1.7.1` og `release/1.7.1`, PR #21 mod `main` (03.12). CodeQL grøn på `144b9b2`: scanningen fandt kun de fire afviste fund (#1, #3, #10 og #12). De 11 rettelser fra fase 1 er dermed bekræftet.
+- [x] Releasebuild af 1.7.1 (se fase 4 i `development-1.7.1.md`).
 - [ ] PR fra `release/1.7.1` til `main`, grønt CodeQL-tjek, flet med `node scripts/github-ops.cjs merge-pr <nr> <head-sha>`.
 - [ ] Luk de overhalede PR'er #16 til #20.
 - [ ] Kontroller på GitHub: Dependabot 0 og kodescanning 0 åbne på `main`.
