@@ -1,0 +1,84 @@
+# Supply Chain Hub 1.7.1 - lokal udvikling
+
+Oprettet: 2026-12-03. Ingen build til udgivelse, release eller push uden godkendelse.
+
+## Udgangspunkt
+
+- Baseline: `develop/1.7.0` ved commit `eb114ec` (1.7.0 er udgivet på GitHub, tag `v1.7.0` på `66d7dcb`, og lagt ud til kollegerne på M: den 03.12.2026).
+- Git: repo `C:\Supply Chain Tools\Supply Chain Hub\supply-chain-hub-github` (klon af `nexi-intra/supply-chain-hub`). Denne mappe er worktree på `develop/1.7.1`. `Supply-Chain-Hub 1.7.0` er worktree på `develop/1.7.0` og forbliver uændret.
+- Ikke-versionerede dele kopieret fra 1.7.0: `node_modules`, `dist/translation` (neural oversættelse i dev) og `.superpowers`. Ikke kopieret: `release/` og resten af `dist/`.
+- Appens konfiguration (`supply-chan-hub.config`) peger på de rigtige fælles data på M:.
+  Lokal udvikling er IKKE et isoleret datamiljø. Brug lokale kopier af M:-data til tests (se `plans/arbejdsvaerktoejer-gennemgang.md`).
+- Kun én instans pr. brugerprofil. Brug `TCD_HUB_USER_DATA_DIR` til en separat dev-profil, fx `%APPDATA%\tcd-hub-dev-171`.
+- Intet nyt dataformat på M: uden en plan for, at 1.7.0 og 1.7.1 kører side om side på de samme filer.
+- Diagnose: `%APPDATA%\tcd-hub\logs\main.log` (+ `main.1.log`) og lokale crash-dumps i `%APPDATA%\tcd-hub\Crashpad`.
+- Tip: `npm.ps1` er blokeret af execution policy. Brug `npm.cmd` (fx `npm.cmd test`).
+- Tip: `electron-builder` overskriver `package.json` med en afklippet udgave under build. Commit først, og gendan med `git checkout -- package.json` bagefter.
+
+## Fase 1 - klargøring
+
+- [x] Worktree `Supply-Chain-Hub 1.7.1` på ny gren `develop/1.7.1` fra `develop/1.7.0`.
+- [x] Kopiér `node_modules`, `dist/translation` og `.superpowers` fra 1.7.0 (filantal kontrolleret: 62.478 / 3 / 420).
+- [x] Opdater package.json og begge rodversioner i package-lock.json til 1.7.1 (`npm.cmd version 1.7.1 --no-git-tag-version`).
+- [x] Commit "Prepare development for version 1.7.1" (lokalt).
+
+## Fase 2 - sikkerhedsadvarsler (Dependabot)
+
+To forskellige ting giver advarsler:
+
+**A. Den kode vi udgiver (`develop/1.7.1`).** `npm audit` 03.12: 2 nye fund siden 1.6.9 (1 kritisk, 1 høj). Begge ligger kun i udviklings- og byggeværktøjer (cross-env, eslint, electron-builder), ikke i den app kollegerne kører (`npm ls --omit=dev` er tom for dem).
+
+- [ ] `cross-spawn` 7.0.6 → 7.1.2 (kritisk: kommandoinjektion på Windows ved start af batch-filer). `npm audit fix` uden `--force`.
+- [ ] `tar` 7.5.22 → 8.1.0 (høj: en række fund i node-tar). Der findes ingen rettet 7-udgave, og selv nyeste electron-builder (26.18.0) og node-gyp (13.1.0) kræver `^7.5.7`. Løst med override `"tar": "8.1.0"`: har stadig CommonJS-udgaven, og byggeværktøjerne bruger kun `create` og `extract`.
+- [ ] Verifikation: `npm audit` 0 fund, tsc, test:warehouse, vitest og et kontrolbuild med electron-builder.
+
+**B. Hovedgrenen `main` på GitHub.** GitHub viser 53 advarsler (32 høje, 17 mellem, 4 lave), fordi Dependabot kun ser på `main`, og `main` står på version 1.5.7 (PR #15). Advarslerne handler altså om en gammel pakkeliste, ikke om 1.7.0.
+
+- [ ] Få `main` op på den udgivne kode med en PR fra en release-gren (som PR #10 til #15). `release/1.7.0` fletter rent ind i `main` (kontrolleret med `git merge-tree`, ingen konflikter; `main` har kun 5 flettecommits ud over udgivelserne). Kræver Jacobs godkendelse, fordi det ændrer hovedgrenen på GitHub.
+- [ ] De to fund under A forsvinder først fra GitHub, når 1.7.1 er udgivet og flettet ind i `main`.
+
+## Fase 3 - åbne punkter fra 1.7.0
+
+- [ ] Optælling: MI04-scriptet (`pidoc-count.vbs`) har formentlig samme svaghed som serienummerscriptet havde, når et dokument allerede er talt i SAP. Ikke undersøgt.
+- [ ] Optælling: skriv SAP's Check-fejl (række, SERIAL24, SERNR, ERROR_MSG) og antal sendte numre i main.log. Fejlen `0000000049` på INT4100-7820-0-R (100001034) er stadig uforklaret, se fase 2b i `plans/development-1.7.0.md`.
+- [ ] Afprøv i hånden i 1.7.0: Fortryd bogført, Tilbage og Ret antal (dialogerne), og Finland-ændringen ved Comment (Klaus).
+- [ ] En manager trykker Bogfør på 100001099 (MI20), hvis det ikke er gjort.
+- [ ] TRR-tilføjelserne fra 1.6.9: afprøvning med QS4. Se Step 5 i `plans/optaelling-trr-tilfoejelser-plan.md`.
+- [ ] `verify-packaged-release` blev ikke kørt for 1.7.0, fordi 1.6.9 kørte på PC'en.
+
+## Fase 4 - senere, kun efter godkendelse
+
+- [ ] Releasebuild 1.7.1 (`npm.cmd run electron:build`).
+- [ ] GitHub-release og push af `develop/1.7.1`, `release/1.7.1` og tag `v1.7.1`. Brug den fulde commit-id til `github-ops.cjs release` (den korte gav 422).
+- [ ] Udgiv zip'en på opdateringsdrevet på M: (brugerens trin).
+
+## Backlog
+
+- Overtaget fra 1.7.0:
+  - Optælling: værdi ud fra indkøbsværdi (mangler et eksempel på et materiale med forkert værdi).
+  - Optælling: åbne samtidighedsscenarier i `plans/optaelling-e2e-test.md`.
+  - 3.11/3.12 og fase 6 småting i `plans/arbejdsvaerktoejer-gennemgang.md`.
+  - Notifikationsklokken ved "anmod om at være med" er ikke prøvet live.
+  - Evt. vise `onWaiting` fra SAP-køen som hint i UI'et.
+- IT-sag (ikke kode): filserveren `\\VM-MSDK-2` er periodisk 5 til 9 s om at OPRETTE nye filer. Se `plans/responsiv-app.md`.
+- `npm run lint` virker ikke, fordi der ikke er nogen `eslint.config.js`.
+- Ældre backlog: `plans/development-1.7.0.md`.
+
+## Lokal opstart
+
+Fra denne mappe i første PowerShell-terminal (brug en anden port end 1.7.0):
+
+```powershell
+npm.cmd run dev -- --host 127.0.0.1 --port 5072 --strictPort
+```
+
+Fra denne mappe i anden PowerShell-terminal:
+
+```powershell
+$env:ELECTRON_START_URL = 'http://127.0.0.1:5072'
+$env:TCD_HUB_USER_DATA_DIR = "$env:APPDATA\tcd-hub-dev-171"
+& '.\node_modules\electron\dist\electron.exe' .
+```
+
+Brug Electron-vinduet til normal Hub-login. Browseren har ikke samme auth-bridge.
+Luk dev-vinduet via X-knappen (aldrig force-kill), så der ikke efterlades en forladt lås på M:.
