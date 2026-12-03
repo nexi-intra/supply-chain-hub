@@ -194,6 +194,8 @@ function createAuthService({ registry, getRoot, openTeam, openSessions, switchTe
   function actorFrom(bound, session, { home, user }) {
     const email = normalize(session.email)
     approved(user)
+    // credentialHash is a fingerprint of the stored password value (a salted PBKDF2 string), so a changed or reset
+    // password ends every session. It is not password storage: a password is only ever hashed by hashPassword (PBKDF2).
     if (typeof user.password !== 'string' || !user.password || session.credentialHash !== sessionKey(user.password)) fail('AUTH_REQUIRED')
     if (home.teamId !== session.teamId) fail('AUTH_REQUIRED')
     const creator = normalize(registry.getCreatorEmail(getRoot()))

@@ -40,12 +40,21 @@ Udført 03.12.2026.
 
 ## Fase 2 - login-sessionen (fund 1), vurdering før ændring
 
-- [ ] Afklar hvad `user.password` indeholder, når `credentialHash` laves: altid PBKDF2-strengen, eller kan en gammel adgangskode i klartekst stadig nå derhen (`effectiveUpgrade`)?
-- [ ] Hvis det altid er PBKDF2-strengen: ingen reel svaghed. Afvis fundet på GitHub med begrundelse.
-- [ ] Hvis klartekst kan forekomme: design en rettelse (fx HMAC med enhedens hemmelighed), hvor 1.7.0 og 1.7.1 stadig kan bruge de samme sessioner på M:. Ingen ændring af sessionformatet uden en plan for side om side.
+Udført 03.12.2026. Konklusion: ingen reel svaghed og ingen kodeændring. Fundet skal afvises på GitHub med begrundelse (fase 3).
 
-## Fase 3 - fund, der ikke er reelle svagheder (fund 4, 14 og 15)
+- [x] Hvad CodeQL ser: `sessionKey` (sha256) får `user.password` i `actorFrom` og ved login, og gemmer resultatet som `credentialHash` i sessionen.
+- [x] Hvad `user.password` er: den GEMTE værdi, ikke den indtastede adgangskode. Alle steder, der skriver en adgangskode, hasher den først med PBKDF2 (150.000 gennemløb, tilfældigt salt): `hashPassword` i `electron/authService.cjs` og `src/lib/passwords.ts`, brugt ved oprettelse, ændring og nulstilling. Hovedprocessen håndhæver det: `electron/userPolicy.cjs` afviser enhver adgangskode i en brugeropdatering, der ikke har formen `pbkdf2$150000$<salt>$<hash>`, så klartekst kan ikke skrives til M: gennem appen.
+- [x] Hvad `credentialHash` bruges til: et fingeraftryk af den gemte hash, så en ændret eller nulstillet adgangskode afslutter alle sessioner. Det er ikke lagring af adgangskoder. Den, der kan læse `active-sessions`, får ingen fordel: for at prøve et gæt skal man stadig bruge saltet fra `users` og lave PBKDF2-arbejdet.
+- [x] Kan klartekst nå frem? Kun for en gammel konto uden `pbkdf2$`, og kun hvis den logger ind, mens en kontomigrering ikke er afsluttet (`recovering`, kun creator-kontoen). Ellers opgraderer login den gamle adgangskode, før sessionen laves.
+- [x] De rigtige data (kun antal, ingen navne eller værdier): 52 konti i 7 hubs (BPO, PIM, SCN, SCT, TCD, TRR, TSS). Alle 52 er `pbkdf2$150000$…`. 0 i klartekst og 0 uden adgangskode.
+- [x] Dækket af eksisterende tests i `electron/authService.test.cjs`: login opgraderer en gammel adgangskode og gemmer kun en signeret token-hash, nulstilling tilbagekalder adgang, og ændring af adgangskode afslutter sessioner.
+- [x] Fravalgt: HMAC med enhedens hemmelighed eller en langsom hash i stedet for sha256. Det giver ingen sikkerhedsgevinst, CodeQL ville formentlig stadig pege på det (reglen accepterer kun en langsom hash, når værdien kommer fra et felt, der hedder `password`), og det ville logge alle ud ved opdatering, fordi 1.7.0 og 1.7.1 deler sessioner.
+- [x] Eneste ændring: en kommentar ved `credentialHash` i `actorFrom`, der forklarer hvad værdien er.
+- Bemærkning: støtten til gamle adgangskoder i klartekst (`verifyPassword`) findes stadig i koden. Den er ikke fjernet, fordi en gendannet gammel backup ellers kunne låse en konto ude.
 
+## Fase 3 - fund, der ikke er reelle svagheder (fund 1, 4, 14 og 15)
+
+- [ ] Fund 1 (`authService.cjs:13`, `credentialHash`): afvis på GitHub som falsk positiv med begrundelsen fra fase 2. Kræver Jacobs godkendelse.
 - [ ] Fund 4 (`GuideViewer.tsx:34`, download af en fil): afvis på GitHub med begrundelsen fra fase 1. Kræver Jacobs godkendelse.
 - [ ] Fund 14 og 15 (three.js i Cube Basher): vælg at opdatere den medfølgende three.js, eller afvis de to fund på GitHub som tredjepartskode, der ikke bruges i sikkerhedssammenhæng. Afvisning på GitHub kræver Jacobs godkendelse.
 
