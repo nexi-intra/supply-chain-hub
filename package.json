@@ -1,7 +1,7 @@
 {
     "name": "tcd-hub",
     "private": true,
-    "version": "1.5.7",
+    "version": "1.7.1",
     "type": "module",
     "main": "electron/main.cjs",
     "scripts": {
@@ -24,7 +24,8 @@
         "test:updater": "node --test electron/updater.test.cjs",
         "test:unit": "vitest run",
         "test:electron-auth": "electron electron/fixtures/auth-smoke.cjs",
-        "test": "node --test electron/*.test.cjs && vitest run"
+        "test:warehouse": "node --test electron/warehouse/*.test.cjs electron/warehouse/core/*.test.cjs electron/warehouse/locations/*.test.cjs electron/warehouse/softwareload/*.test.cjs electron/warehouse/softwareload/core/*.test.cjs electron/warehouse/finland/*.test.cjs electron/warehouse/finland/core/*.test.cjs",
+        "test": "node --test electron/*.test.cjs electron/games/backgammon/*.test.cjs electron/games/chess/*.test.cjs electron/games/wordPuzzle/*.test.cjs electron/warehouse/*.test.cjs electron/warehouse/core/*.test.cjs electron/warehouse/locations/*.test.cjs electron/warehouse/softwareload/*.test.cjs electron/warehouse/softwareload/core/*.test.cjs electron/warehouse/finland/*.test.cjs electron/warehouse/finland/core/*.test.cjs && vitest run"
     },
     "build": {
         "appId": "com.nexigroup.tcdhub",
@@ -36,11 +37,20 @@
             "provider": "generic",
             "url": "https://tcd-hub-updates.local/"
         },
+        "asarUnpack": [
+            "electron/wordToPdf.ps1",
+            "electron/warehouse/sap/*.vbs",
+            "electron/warehouse/outlook/*.vbs",
+            "electron/warehouse/finland/excel/*.ps1"
+        ],
         "files": [
             "dist/**",
             "electron/**",
             "!electron/fixtures/**",
             "!electron/*.test.cjs",
+            "!electron/warehouse/fixtures/**",
+            "!electron/warehouse/finland/fixtures/**",
+            "!electron/warehouse/**/*.test.cjs",
             "package.json"
         ],
         "extraFiles": [
@@ -98,14 +108,22 @@
         "@tailwindcss/container-queries": "^0.1.1",
         "@tailwindcss/vite": "^4.1.11",
         "@tanstack/react-query": "^5.83.1",
+        "@tiptap/extension-text-style": "3.31.4",
+        "@tiptap/react": "3.31.4",
+        "@tiptap/starter-kit": "3.31.4",
+        "chess.js": "1.4.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "cmdk": "^1.1.1",
         "d3": "^7.9.0",
         "date-fns": "^3.6.0",
+        "dictionary-da": "6.0.0",
+        "dictionary-en": "4.0.0",
+        "dictionary-sv": "4.0.0",
         "docx": "^9.7.1",
         "electron-updater": "^6.8.9",
         "embla-carousel-react": "^8.5.2",
+        "exceljs": "^4.4.0",
         "framer-motion": "^13.1.1",
         "input-otp": "^1.4.2",
         "jszip": "^3.10.2",
@@ -113,7 +131,9 @@
         "mammoth": "^1.12.0",
         "marked": "^15.0.7",
         "next-themes": "^0.4.6",
+        "nspell": "2.1.5",
         "octokit": "^4.1.2",
+        "pdfjs-dist": "6.4.299",
         "react": "^19.0.0",
         "react-day-picker": "^9.6.7",
         "react-dom": "^19.0.0",
@@ -127,7 +147,7 @@
         "tw-animate-css": "^1.2.4",
         "uuid": "^11.1.1",
         "vaul": "^1.1.2",
-        "zod": "^4.4.3"
+        "zod": "^4.6.7"
     },
     "devDependencies": {
         "@electron/asar": "3.4.1",
@@ -137,18 +157,18 @@
         "@types/react-dom": "^19.0.4",
         "@vitejs/plugin-react-swc": "^4.2.2",
         "cross-env": "^7.0.3",
-        "electron": "^44.0.0",
+        "electron": "^44.11.5",
         "electron-builder": "^26.15.3",
-        "eslint": "^9.28.0",
+        "eslint": "^9.39.5",
         "eslint-plugin-react-hooks": "^7.1.1",
         "eslint-plugin-react-refresh": "^0.4.19",
         "globals": "^17.11.0",
         "playwright-core": "1.63.0",
         "tailwindcss": "^4.1.11",
         "typescript": "~5.7.2",
-        "typescript-eslint": "^8.38.0",
-        "vite": "^7.3.2",
-        "vitest": "^4.1.11"
+        "typescript-eslint": "^8.74.0",
+        "vite": "^7.3.8",
+        "vitest": "^4.1.12"
     },
     "workspaces": {
         "packages": [
@@ -159,18 +179,20 @@
         "picomatch": "4.0.4",
         "path-to-regexp": "8.4.0",
         "lodash": "4.18.0",
-        "postcss": "8.5.10",
+        "postcss": "8.5.33",
         "eslint": {
-            "minimatch": "3.1.3"
+            "minimatch": "3.1.5"
         },
         "@eslint/config-array": {
-            "minimatch": "3.1.3"
+            "minimatch": "3.1.5"
         },
         "@eslint/eslintrc": {
-            "minimatch": "3.1.3"
+            "minimatch": "3.1.5"
         },
-        "@typescript-eslint/typescript-estree": {
-            "minimatch": "9.0.7"
+        "minimatch@>=7.0.0 <11.0.1": "11.0.9",
+        "tar": "8.1.0",
+        "exceljs": {
+            "uuid": "11.1.1"
         }
     }
 }
