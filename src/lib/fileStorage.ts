@@ -1,4 +1,4 @@
-import { yieldToBrowser } from './utils'
+import { randomSuffix, yieldToBrowser } from './utils'
 
 export interface StoredFile {
   url: string
@@ -25,7 +25,7 @@ class FileStorageService {
     }
     const base64Data = await this.arrayBufferToBase64Async(bytes)
     
-    const fileId = `file_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`
+    const fileId = `file_${Date.now()}_${randomSuffix(9)}`
 
     try {
       const metadata = {
@@ -84,7 +84,7 @@ class FileStorageService {
     const bytes = new Uint8Array(arrayBuffer)
     const base64Data = await this.arrayBufferToBase64Async(bytes)
 
-    const fileId = `file_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`
+    const fileId = `file_${Date.now()}_${randomSuffix(9)}`
 
     try {
       // Hele billedet i ÉN nøgle. Tidligere blev det skrevet i 256 KB-bidder,

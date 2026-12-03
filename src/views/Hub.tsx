@@ -20,7 +20,7 @@ import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
+import { cn, randomSuffix } from '@/lib/utils'
 import { readableTextOn } from '@/lib/readableText'
 import { hasManagerAccess, hasCreatorAccess, getCreatorEmail } from '@/lib/userRoles'
 import { useKV } from '@/hooks/useKV'
@@ -565,7 +565,7 @@ export function Hub({ onNavigate, onLogout, userEmail }: HubProps) {
     }
 
     const newAssignment: ShiftAssignment = {
-      id: `assignment_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+      id: `assignment_${Date.now()}_${randomSuffix(7)}`,
       employeeId: employeeEmail,
       employeeName: employeeName,
       roleId: task.roleId,

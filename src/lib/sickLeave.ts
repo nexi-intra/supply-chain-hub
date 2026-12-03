@@ -4,6 +4,7 @@ import { format } from 'date-fns'
 import { da } from 'date-fns/locale'
 import { appendToKvArray, removeFromKvArray } from './kvArrays'
 import type { SickLeaveEntry } from './types'
+import { randomSuffix } from './utils'
 
 const MANAGER_NOTICE_TO = 'Jacob.remmer@nexigroup.com'
 
@@ -22,7 +23,7 @@ export interface RegisterSickLeaveParams {
 export async function registerSickLeave({ reporterEmail, reporterName, userEmail, userName, date, reason = '', type }: RegisterSickLeaveParams): Promise<{ entry: SickLeaveEntry; notified: boolean }> {
   const reporterIsSelf = userEmail === reporterEmail
   const entry: SickLeaveEntry = {
-    id: `sick-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
+    id: `sick-${Date.now()}-${randomSuffix(9)}`,
     userEmail,
     userName,
     startDate: date.toISOString(),
@@ -40,7 +41,7 @@ export async function registerSickLeave({ reporterEmail, reporterName, userEmail
   // The note stays on the entry (visible to the person and managers only); the copied notice never carries it.
   const body = `Hej Jacob,\n\n${what}\n\nType: ${typeText}\nDato: ${dateFormatted}\n\nDenne notifikation er automatisk genereret fra Supply Chain Hub.`
   const notice = {
-    id: `email-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
+    id: `email-${Date.now()}-${randomSuffix(9)}`,
     to: MANAGER_NOTICE_TO,
     subject: `${type === 'child' ? 'Barn syg' : 'Sygemelding'} - ${userName}`,
     body,

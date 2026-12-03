@@ -12,6 +12,7 @@ import { da, enUS, fi, sv } from 'date-fns/locale'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { appendToKvArray, removeFromKvArray, upsertInKvArray } from '@/lib/kvArrays'
 import type { Email } from '@/lib/types'
+import { randomSuffix } from '@/lib/utils'
 
 interface EmailNotificationsProps {
   open: boolean
@@ -95,7 +96,7 @@ export function EmailNotifications({ open, onOpenChange, userEmail }: EmailNotif
     }
 
     const newEmail: Email = {
-      id: `${Date.now()}-${Math.random()}`,
+      id: `${Date.now()}-${randomSuffix(9)}`,
       from: userEmail,
       to: selectedEmail.from,
       subject: `Re: ${selectedEmail.subject}`,

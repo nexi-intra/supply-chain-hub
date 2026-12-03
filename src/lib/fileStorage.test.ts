@@ -1,7 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fileStorage } from './fileStorage'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('fileStorage ids', () => {
+  it('stores images and Word files under ids from the system generator, in their usual form', async () => {
+    const bytes = Array.from({ length: 18 }, (_, index) => index)
+    vi.stubGlobal('crypto', { getRandomValues: (target: Uint8Array) => { for (let i = 0; i < target.length; i++) target[i] = bytes.shift() ?? 0; return target } })
+    const set = vi.fn(async (_key: string, _value: unknown) => {})
+    vi.stubGlobal('window', { kv: { set, delete: vi.fn() } })
+    vi.spyOn(Date, 'now').mockReturnValue(36)
+    const insecure = vi.spyOn(Math, 'random')
+
+    const image = await fileStorage.uploadImage(new File([new Uint8Array([1, 2, 3])], 'kort.png', { type: 'image/png' }))
+    const word = await fileStorage.uploadFile(new File([new Uint8Array([1, 2, 3])], 'guide.docx'))
+
+    expect(image.fileId).toBe('file_36_012345678')
+    expect(word.url).toBe('kv://file_36_9abcdefgh')
+    expect(set.mock.calls.map(([key]) => key)).toEqual(['file_36_012345678_meta', 'file_36_9abcdefgh_meta'])
+    expect(insecure).not.toHaveBeenCalled()
+  })
+})
 
 describe('fileStorage.deleteFile', () => {
   it('deletes the metadata and every chunk of an old chunked file at the same time', async () => {

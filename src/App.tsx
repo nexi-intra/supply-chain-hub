@@ -25,6 +25,7 @@ import { HubNotificationsProvider } from '@/contexts/HubNotificationsContext'
 import { toast, Toaster } from 'sonner'
 import { setKvObjectField, deleteKvObjectField } from '@/lib/kvArrays'
 import { trackPendingWrite } from '@/lib/pendingWrites'
+import { randomHex } from '@/lib/utils'
 import { NAVIGATE_EVENT, peekNavigationParams, type AppViewId } from '@/lib/appNavigation'
 import { watchInactivity } from '@/lib/inactivityWatcher'
 import { HubPicker } from '@/components/HubPicker'
@@ -90,7 +91,7 @@ const SESSION_TIMEOUT = 30 * 60 * 1000
 const REMEMBER_TOKEN_KEY = 'tcd-hub:remember-token'
 
 function generateSessionToken(): string {
-  return `session_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`
+  return `session_${randomHex(32)}`
 }
 
 async function validateSession(token: string): Promise<{ valid: boolean; session?: StoredSession }> {
