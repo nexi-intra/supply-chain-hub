@@ -41,6 +41,9 @@ To forskellige ting giver advarsler (og en tredje viste sig undervejs, se C):
 
 **C. Kodescanning (CodeQL).** 11 åbne fund på `main` og 15 i den nuværende kode. Se [kodescanning-codeql-plan.md](./kodescanning-codeql-plan.md), som er vejen til at få både B og C i mål.
 
+- [x] Fase 1 (de sikre rettelser i egen kode) udført 03.12: 11 af de 15 fund er rettet ved kilden, og ét er vurderet til ikke at være en svaghed.
+- [ ] Fase 2 (login-sessionen), fase 3 (fund der skal afvises) og fase 4 (scanning, udgivelse og fletning).
+
 ## Fase 3 - åbne punkter fra 1.7.0
 
 - [ ] Optælling: MI04-scriptet (`pidoc-count.vbs`) har formentlig samme svaghed som serienummerscriptet havde, når et dokument allerede er talt i SAP. Ikke undersøgt.

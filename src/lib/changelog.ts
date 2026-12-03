@@ -8,6 +8,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.7.1',
+    items: [
+      'Hubert: ord i Word-guides, der var adskilt af et tabulatortegn eller et linjeskift, blev skrevet sammen i Huberts søgning. Nu står de hver for sig, så Hubert finder dem',
+      'Sikkerhed: links i en Word-guide vist med original formatering bliver kun beholdt, når de er almindelige web-, mail- eller telefonlinks, og id\'er til nye poster laves med systemets sikre tilfældighedsgenerator',
+    ],
+  },
+  {
     version: '1.7.0',
     items: [
       'Optælling: "Fortryd bogført" virker nu. Du skriver årsagen i et vindue i appen, og materialet står derefter som Godkendt. Det samme gælder "Tilbage" i Godkendelse og "Ret antal" på en tællelinje',

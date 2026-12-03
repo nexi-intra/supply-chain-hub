@@ -26,12 +26,17 @@ Vejen til nul advarsler er altså: ret CodeQL-fundene, udgiv 1.7.1, og flet `rel
 
 ## Fase 1 - de sikre rettelser i egen kode (ingen ændring af dataformat)
 
-- [ ] Fælles hjælper til id'er med `crypto.randomUUID()` / `crypto.getRandomValues` i `src/lib`. Behold præfiks og tidsstempel i id'erne (`sick-<tid>-<tilfældig>`), så 1.7.0 og 1.7.1 kan læse hinandens poster. Tjek først, at ingen kode læser den tilfældige del.
-- [ ] Skift de `Math.random()`, der laver id'er eller nøgler (fund 5 til 13), til hjælperen. Lad animationer og spil være.
-- [ ] `sanitizeHtml.ts`: tillad kun kendte link-typer (`http`, `https`, `mailto`, `tel`, relative og `#`), og `data:image/` kun i `src` på billeder. Test med `javascript:`, `vbscript:`, `data:text/html` og et Word-billede.
-- [ ] `docxText.cjs`: gentag fjernelsen af tags, til teksten ikke ændrer sig. Test med indlejrede tags.
-- [ ] `GuideViewer.tsx:34`: spor, hvilken tekst der når `anchor.href`, og ret ved kilden.
-- [ ] Tests først for hver rettelse (skal fejle uden rettelsen). tsc, vitest og node-tests grønne.
+Udført 03.12.2026.
+
+- [x] Fælles hjælpere i `src/lib/utils.ts`: `randomSuffix(længde)` (0-9a-z) og `randomHex(bytes)` fra `crypto.getRandomValues`, uden skævhed (bytes over 251 springes over). `newId` bruger `randomSuffix`. Ingen kode læser den tilfældige del af id'erne (kontrolleret: kun præfikserne `file_` og `session_` bliver tjekket), og formen er uændret, så 1.7.0 og 1.7.1 læser hinandens poster.
+- [x] Fund 5 til 13 rettet ved kilden: `newId` (ca. 60 kald), `sick-…` og `email-…` i `src/lib/sickLeave.ts`, `file_…` i `src/lib/fileStorage.ts` (2 steder), `assignment_…` i `src/views/Hub.tsx`, mail-id i `src/components/EmailNotifications.tsx` og reserve-tokenet `session_…` i `src/App.tsx` (bruges kun uden for Electron; i appen kommer tokenet fra hovedprocessen). Animationer, spil, ventetid med tilfældigt udsving og den døde reserve i `newActionId` (`crypto.randomUUID` findes altid i Electron) er ikke rørt.
+- [x] `sanitizeHtml.ts` (fund 3): ny ren funktion `isSafeAttribute`. Adresser (`href`, `src`, `xlink:href`, `action`, `formaction`) beholdes kun uden link-type (relative og `#`) eller med `http`, `https`, `mailto` og `tel`. `data:image/` kun i `src` på `<img>`. Blanke og kontroltegn tæller ikke med i link-typen. Den gamle regel slap 8 af testens 13 farlige tilfælde igennem, bl.a. `vbscript:`, `data:text/html` og `javascript:` skjult med tabulator. `file:` fjernes også; hovedprocessen åbnede dem ikke i forvejen (`setWindowOpenHandler` tillader kun `http`, `https` og `mailto`).
+- [x] `docxText.cjs` (fund 2): teksten tages nu direkte ud af `<w:t>` med en fangstgruppe i stedet for at fjerne tags bagefter. Samtidig rettet en fejl, som den nye test afslørede: tabulator og linjeskift mellem tekststykker blev ikke til mellemrum, så ord blev skrevet sammen i Huberts guideindeks ("pallenog").
+- [x] `GuideViewer.tsx:34` (fund 4): sporet. `downloadBlob` får en fil, brugeren selv har valgt eller hentet fra M:, laver en `blob:`-adresse og gemmer filen med `download`. Der vises ingen HTML, og adressen kan ikke være andet end `blob:`. Ingen reel svaghed og ingen kodeændring. Flyttet til fase 3 som et fund, der skal afvises med begrundelse.
+- [x] Tests først: `src/lib/utils.test.ts` (4), `src/lib/sickLeave.test.ts` (1), ny test i `src/lib/fileStorage.test.ts` (1), `src/lib/sanitizeHtml.test.ts` (23) og `electron/docxText.test.cjs` (2). Alle set fejle før rettelsen. De tre én-linjes kald i `App.tsx`, `Hub.tsx` og `EmailNotifications.tsx` har ingen egen test (ren videresendelse til den testede hjælper).
+- [x] Verifikation: tsc 0 fejl, `npm.cmd test`: node-tests 2561 bestået (1 skip), vitest 1916 bestået (1 skip). I de to første fulde kørsler fik den kendte `assistantWorker`-test timeout (30 s under fuld belastning). Den bestod 18 af 18 alene og i to fulde kørsler bagefter; uændret 1.7.0 bestod også.
+- [x] "Hvad er nyt" har en 1.7.1-post (Huberts Word-tekst og sikkerhed).
+- [ ] Ikke afprøvet i hånden: en Word-guide med billeder vist med original formatering (billederne skal stadig vises), og et upload af et billede.
 
 ## Fase 2 - login-sessionen (fund 1), vurdering før ændring
 
@@ -39,9 +44,10 @@ Vejen til nul advarsler er altså: ret CodeQL-fundene, udgiv 1.7.1, og flet `rel
 - [ ] Hvis det altid er PBKDF2-strengen: ingen reel svaghed. Afvis fundet på GitHub med begrundelse.
 - [ ] Hvis klartekst kan forekomme: design en rettelse (fx HMAC med enhedens hemmelighed), hvor 1.7.0 og 1.7.1 stadig kan bruge de samme sessioner på M:. Ingen ændring af sessionformatet uden en plan for side om side.
 
-## Fase 3 - indkøbt kode (fund 14 og 15)
+## Fase 3 - fund, der ikke er reelle svagheder (fund 4, 14 og 15)
 
-- [ ] Vælg: opdater den medfølgende three.js i Cube Basher, eller afvis de to fund på GitHub som tredjepartskode, der ikke bruges i sikkerhedssammenhæng. Afvisning på GitHub kræver Jacobs godkendelse.
+- [ ] Fund 4 (`GuideViewer.tsx:34`, download af en fil): afvis på GitHub med begrundelsen fra fase 1. Kræver Jacobs godkendelse.
+- [ ] Fund 14 og 15 (three.js i Cube Basher): vælg at opdatere den medfølgende three.js, eller afvis de to fund på GitHub som tredjepartskode, der ikke bruges i sikkerhedssammenhæng. Afvisning på GitHub kræver Jacobs godkendelse.
 
 ## Fase 4 - verifikation og fletning (kun efter godkendelse)
 
