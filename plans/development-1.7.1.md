@@ -13,7 +13,7 @@ Oprettet: 2026-12-03. Ingen build til udgivelse, release eller push uden godkend
 - Intet nyt dataformat på M: uden en plan for, at 1.7.0 og 1.7.1 kører side om side på de samme filer.
 - Diagnose: `%APPDATA%\tcd-hub\logs\main.log` (+ `main.1.log`) og lokale crash-dumps i `%APPDATA%\tcd-hub\Crashpad`.
 - Tip: `npm.ps1` er blokeret af execution policy. Brug `npm.cmd` (fx `npm.cmd test`).
-- Tip: `electron-builder` overskriver `package.json` med en afklippet udgave under build. Commit først, og gendan med `git checkout -- package.json` bagefter.
+- Tip: `electron-builder` overskrev `package.json` med en afklippet udgave under 1.7.0-buildet (ikke under kontrolbuildet af 1.7.1). Commit før et build, og tjek `git status` bagefter.
 
 ## Fase 1 - klargøring
 
@@ -28,9 +28,10 @@ To forskellige ting giver advarsler:
 
 **A. Den kode vi udgiver (`develop/1.7.1`).** `npm audit` 03.12: 2 nye fund siden 1.6.9 (1 kritisk, 1 høj). Begge ligger kun i udviklings- og byggeværktøjer (cross-env, eslint, electron-builder), ikke i den app kollegerne kører (`npm ls --omit=dev` er tom for dem).
 
-- [ ] `cross-spawn` 7.0.6 → 7.1.2 (kritisk: kommandoinjektion på Windows ved start af batch-filer). `npm audit fix` uden `--force`.
-- [ ] `tar` 7.5.22 → 8.1.0 (høj: en række fund i node-tar). Der findes ingen rettet 7-udgave, og selv nyeste electron-builder (26.18.0) og node-gyp (13.1.0) kræver `^7.5.7`. Løst med override `"tar": "8.1.0"`: har stadig CommonJS-udgaven, og byggeværktøjerne bruger kun `create` og `extract`.
-- [ ] Verifikation: `npm audit` 0 fund, tsc, test:warehouse, vitest og et kontrolbuild med electron-builder.
+- [x] `cross-spawn` 7.0.6 → 7.1.2 (kritisk: kommandoinjektion på Windows ved start af batch-filer). `npm audit fix` uden `--force`.
+- [x] `tar` 7.5.22 → 8.1.0 (høj: en række fund i node-tar). Der findes ingen rettet 7-udgave, og selv nyeste electron-builder (26.18.0) og node-gyp (13.1.0) kræver `^7.5.7`. Løst med override `"tar": "8.1.0"`: har stadig CommonJS-udgaven, og byggeværktøjerne bruger kun `create` og `extract`.
+- [x] Verifikation: `npm audit` 2 (1 kritisk, 1 høj) → 0. `tar` 8.1.0 prøvet med byggeværktøjernes kald (`create` og `extract` med `strip`). tsc 0 fejl, test:warehouse 1122 bestået (1 skip), vitest 1887 bestået (1 skip). Kontrolbuild med `npm.cmd run electron:build` bestået (zip 242.811.240 bytes, app.asar version 1.7.1, 40.588 filer), og kontrolbuildet er slettet igen. Det er ikke en udgivelse.
+- Ingen linje i "Hvad er nyt": ændringen rører kun byggeværktøjer, ikke appen.
 
 **B. Hovedgrenen `main` på GitHub.** GitHub viser 53 advarsler (32 høje, 17 mellem, 4 lave), fordi Dependabot kun ser på `main`, og `main` står på version 1.5.7 (PR #15). Advarslerne handler altså om en gammel pakkeliste, ikke om 1.7.0.
 
