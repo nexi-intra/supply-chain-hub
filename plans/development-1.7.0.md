@@ -93,7 +93,7 @@ Knappen "Bogført i SAP" i Godkendelse er fra før SAP-dokumenterne. Et forkert 
 ## Fase 4 - senere, kun efter godkendelse
 
 - [x] Releasebuild 1.7.0 (02.12.2026, godkendt af Jacob): `develop/1.7.0` ved `45fb6c4`, `npm.cmd run electron:build`, `release/Supply Chain Hub-1.7.0-win.zip` (242.811.235 bytes, SHA-256 `538EB3D4FE1B0F05F489F129C0EA5AD28EDF17ECF033964F4B5991EB3D4D846C`). Tests før build: tsc 0 fejl, test:warehouse 1122 bestået (1 skip), vitest 1887 bestået (1 skip). app.asar kontrolleret for version 1.7.0 og alle rettelser (pidoc-serials.vbs i app.asar.unpacked). `verify-packaged-release` ikke kørt, fordi 1.6.9 kørte på PC'en.
-- [ ] GitHub-release og push af `develop/1.7.0`, `release/1.7.0` og tag `v1.7.0`.
+- [x] GitHub-release og push af `develop/1.7.0`, `release/1.7.0` og tag `v1.7.0` (03.12.2026): releasen står som "Latest" med `Supply.Chain.Hub-1.7.0-win.zip` (242.811.235 bytes), SHA-256 `538eb3d4fe1b0f05f489f129c0ea5ad28edf17ecf033964f4b5991eb3d4d846c`, samme som lokalt. Tagget og `release/1.7.0` peger på `66d7dcb`. Før push blev de 6 nye commits gennemsøgt for nøgler uden fund.
 - [ ] Udgiv zip'en på opdateringsdrevet på M: (brugerens trin).
 
 ## Backlog
