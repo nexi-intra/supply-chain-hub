@@ -24,7 +24,7 @@ Oprettet: 2026-12-03. Ingen build til udgivelse, release eller push uden godkend
 
 ## Fase 2 - sikkerhedsadvarsler (Dependabot)
 
-To forskellige ting giver advarsler:
+To forskellige ting giver advarsler (og en tredje viste sig undervejs, se C):
 
 **A. Den kode vi udgiver (`develop/1.7.1`).** `npm audit` 03.12: 2 nye fund siden 1.6.9 (1 kritisk, 1 høj). Begge ligger kun i udviklings- og byggeværktøjer (cross-env, eslint, electron-builder), ikke i den app kollegerne kører (`npm ls --omit=dev` er tom for dem).
 
@@ -35,8 +35,11 @@ To forskellige ting giver advarsler:
 
 **B. Hovedgrenen `main` på GitHub.** GitHub viser 53 advarsler (32 høje, 17 mellem, 4 lave), fordi Dependabot kun ser på `main`, og `main` står på version 1.5.7 (PR #15). Advarslerne handler altså om en gammel pakkeliste, ikke om 1.7.0.
 
-- [ ] Få `main` op på den udgivne kode med en PR fra en release-gren (som PR #10 til #15). `release/1.7.0` fletter rent ind i `main` (kontrolleret med `git merge-tree`, ingen konflikter; `main` har kun 5 flettecommits ud over udgivelserne). Kræver Jacobs godkendelse, fordi det ændrer hovedgrenen på GitHub.
+- [x] PR #20 fra `release/1.7.0` til `main` oprettet 03.12 (godkendt af Jacob). Fletter rent (kontrolleret med `git merge-tree`, ingen konflikter; `main` har kun 5 flettecommits ud over udgivelserne).
+- [ ] Flet PR #20. IKKE gjort: CodeQL-tjekket fejler med 15 fund i koden (14 høje), og `github-ops.cjs merge-pr` nægter at flette, når et tjek fejler. Samme grund har holdt #16 til #19 åbne siden 1.6.7.
 - [ ] De to fund under A forsvinder først fra GitHub, når 1.7.1 er udgivet og flettet ind i `main`.
+
+**C. Kodescanning (CodeQL).** 11 åbne fund på `main` og 15 i den nuværende kode. Se [kodescanning-codeql-plan.md](./kodescanning-codeql-plan.md), som er vejen til at få både B og C i mål.
 
 ## Fase 3 - åbne punkter fra 1.7.0
 
