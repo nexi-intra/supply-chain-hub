@@ -41,7 +41,8 @@ function docxParagraphs(buffer) {
   if (!xml) throw new Error('Missing word/document.xml')
   const paragraphs = []
   for (const [body] of xml.toString('utf8').matchAll(/<w:p[\s>][\s\S]*?<\/w:p>/g)) {
-    const text = decode(body.replace(/<w:(?:tab|br|cr)\b[^>]*\/>/g, ' ').match(/<w:t(?:\s[^>]*)?>[^<]*<\/w:t>/g)?.map(run => run.replace(/<[^>]+>/g, '')).join('') || '').replace(/\s+/g, ' ').trim()
+    // The text of the runs in order; a tab or line break between them is a blank. Taken out by its capture group, so no markup is ever carried over.
+    const text = decode([...body.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:(?:tab|br|cr)\b[^>]*\/>/g)].map(([, run]) => run ?? ' ').join('')).replace(/\s+/g, ' ').trim()
     if (!text) continue
     paragraphs.push({ heading: /<w:pStyle w:val="(?:Heading|Overskrift|Title|Titel|Otsikko)[^"]*"/i.test(body), text })
     if (paragraphs.length >= MAX_PARAGRAPHS) break
