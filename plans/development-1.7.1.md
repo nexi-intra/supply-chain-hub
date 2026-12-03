@@ -43,7 +43,8 @@ To forskellige ting giver advarsler (og en tredje viste sig undervejs, se C):
 
 - [x] Fase 1 (de sikre rettelser i egen kode) udført 03.12: 11 af de 15 fund er rettet ved kilden, og ét er vurderet til ikke at være en svaghed.
 - [x] Fase 2 (login-sessionen) udført 03.12: ingen reel svaghed og ingen kodeændring. Alle 52 konti har PBKDF2-hash.
-- [ ] Fase 3 (fire fund, der skal afvises på GitHub med begrundelse) og fase 4 (scanning, udgivelse og fletning).
+- [x] Fase 3 (fire fund, der ikke er svagheder) udført 03.12: #1, #3, #10 og #12 er afvist på GitHub med begrundelse.
+- [ ] Fase 4 (scanning af `develop/1.7.1`, udgivelse og fletning ind i `main`).
 
 ## Fase 3 - åbne punkter fra 1.7.0
 
@@ -70,6 +71,7 @@ To forskellige ting giver advarsler (og en tredje viste sig undervejs, se C):
   - Evt. vise `onWaiting` fra SAP-køen som hint i UI'et.
 - IT-sag (ikke kode): filserveren `\\VM-MSDK-2` er periodisk 5 til 9 s om at OPRETTE nye filer. Se `plans/responsiv-app.md`.
 - `npm run lint` virker ikke, fordi der ikke er nogen `eslint.config.js`.
+- Cube Basher: three.js-kopien i `public/games/cube-basher/vendor/three` har 556 filer (22,0 MB), men spillet indlæser kun 13 (1,3 MB): `build/three.module.js` og syv tilføjelser med deres egne importer. De 543 ubrugte filer kan fjernes, så appen bliver mindre og kodescanningen får mindre støj. Afprøv med `scripts/verify-cube-basher.cjs` bagefter.
 - Ældre backlog: `plans/development-1.7.0.md`.
 
 ## Lokal opstart

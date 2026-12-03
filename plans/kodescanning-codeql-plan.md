@@ -54,9 +54,15 @@ Udført 03.12.2026. Konklusion: ingen reel svaghed og ingen kodeændring. Fundet
 
 ## Fase 3 - fund, der ikke er reelle svagheder (fund 1, 4, 14 og 15)
 
-- [ ] Fund 1 (`authService.cjs:13`, `credentialHash`): afvis på GitHub som falsk positiv med begrundelsen fra fase 2. Kræver Jacobs godkendelse.
-- [ ] Fund 4 (`GuideViewer.tsx:34`, download af en fil): afvis på GitHub med begrundelsen fra fase 1. Kræver Jacobs godkendelse.
-- [ ] Fund 14 og 15 (three.js i Cube Basher): vælg at opdatere den medfølgende three.js, eller afvis de to fund på GitHub som tredjepartskode, der ikke bruges i sikkerhedssammenhæng. Afvisning på GitHub kræver Jacobs godkendelse.
+Udført 03.12.2026 (godkendt af Jacob). De fire fund er afvist på GitHub med begrundelse på engelsk ved hvert fund. En afvisning kan åbnes igen under Security.
+
+- [x] #10 (fund 1, `authService.cjs`, `credentialHash`): afvist som falsk positiv med begrundelsen fra fase 2.
+- [x] #12 (fund 4, `GuideViewer.tsx`, download af en fil): afvist som falsk positiv. Filen gemmes fra en `blob:`-adresse med `download`; intet vises som HTML.
+- [x] #3 (fund 14, `three.module.js`): afvist som falsk positiv. Tredjepartskode; `Math.random` laver id'er til 3D-objekter i spillet.
+- [x] #1 (fund 15, `opentype.module.js`): afvist som "won't fix". Tredjepartskode, som appen aldrig indlæser (bruges kun af `TTFLoader`).
+- [x] At opdatere three.js er fravalgt: nyere versioner laver stadig id'er med `Math.random` i `generateUUID` og har stadig `opentype.module.js` med (min viden om three.js, ikke kontrolleret mod en ny download), så fundene ville blive.
+- [x] Kontrolleret på GitHub bagefter: `main` har 7 åbne fund (#2, #5 til #9 og #11), 4 afviste og 1 rettet. De 7 åbne og de 4 nye i PR #20 (#13 til #16) er alle rettet i fase 1 og lukker, når rettelserne når `main`.
+- Fundet undervejs: Cube Basher indlæser kun 13 af de 556 filer i three.js-kopien (1,3 af 22,0 MB). Resten er ubrugt. Står i backloggen i `development-1.7.1.md`.
 
 ## Fase 4 - verifikation og fletning (kun efter godkendelse)
 
