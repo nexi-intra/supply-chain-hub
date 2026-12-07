@@ -5,6 +5,7 @@ import { useImprovementNotificationState } from '@/hooks/useImprovementNotificat
 import { useCountNotifications } from '@/hooks/useCountNotifications'
 import { useHighFives } from '@/hooks/useHighFives'
 import { useMultiplayerNotifications, type MultiplayerNotificationState } from '@/hooks/useMultiplayerNotifications'
+import { useLibraryAccessFeed } from '@/hooks/useLibraryAccessFeed'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { buildHubNotificationItems, dismissedNotificationsKey, withDismissed, type HubNotificationItem, type NotebookNotification } from '@/lib/hubNotifications'
 import { newOperationId } from '@/lib/multiplayerView'
@@ -37,6 +38,8 @@ export interface HubNotificationsValue {
   /** Removes notifications for good (clicked or deleted) and marks them read in the module they came from. */
   dismiss: (ids: readonly string[]) => void
   searchData: HubSearchData
+  /** Guide access rows: revision changes when they do, refresh() reads them again at once. */
+  access: { revision: number; refresh(): void }
 }
 
 const CLOCK_TICK_MS = 5 * 60 * 1000
@@ -98,6 +101,7 @@ export function useHubNotificationItems(userEmail: string): HubNotificationsValu
   const counts = useCountNotifications(userEmail)
   const [links, setLinks] = useState<LinksSnapshot | null>(null)
   const [nisseFinds, setNisseFinds] = useState<NisseFind[]>([])
+  const { accessRequests, myAccessDecisions, revision: accessRevision, refresh: refreshAccess } = useLibraryAccessFeed(userEmail, isAdminOrManager)
 
   // Nisse finds reach the creator only (main returns [] to everyone else and reads nothing outside the season).
   useEffect(() => {
@@ -147,7 +151,9 @@ export function useHubNotificationItems(userEmail: string): HubNotificationsValu
     links,
     nisseFinds,
     countNotifications: counts.items,
-  }), [userEmail, language, now, isAdminOrManager, isGuideReviewer, emails, notebookNotifications, birthdays, vacations, guides, guideReviewRequests, seenVacationRequestIds, personalTodos, projects, improvements.items, multiplayer.notifications, multiplayer.games, highFives.unread, links, nisseFinds, counts.items])
+    accessRequests,
+    myAccessDecisions,
+  }), [userEmail, language, now, isAdminOrManager, isGuideReviewer, emails, notebookNotifications, birthdays, vacations, guides, guideReviewRequests, seenVacationRequestIds, personalTodos, projects, improvements.items, multiplayer.notifications, multiplayer.games, highFives.unread, links, nisseFinds, counts.items, accessRequests, myAccessDecisions])
 
   const items = useMemo(() => {
     const dismissed = new Set(dismissedIds || [])
@@ -165,5 +171,6 @@ export function useHubNotificationItems(userEmail: string): HubNotificationsValu
 
   const settled = improvements.loaded && multiplayer.loaded && highFives.loaded && counts.loaded
   const searchData = useMemo<HubSearchData>(() => ({ emails, projects, personalTodos, guides, improvements: improvements.cases, links: links?.links ?? [] }), [emails, projects, personalTodos, guides, improvements.cases, links])
-  return useMemo(() => ({ items, settled, multiplayer, dismiss, searchData }), [items, settled, multiplayer, dismiss, searchData])
+  const access = useMemo(() => ({ revision: accessRevision, refresh: refreshAccess }), [accessRevision, refreshAccess])
+  return useMemo(() => ({ items, settled, multiplayer, dismiss, searchData, access }), [items, settled, multiplayer, dismiss, searchData, access])
 }

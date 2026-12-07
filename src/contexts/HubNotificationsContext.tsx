@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { useHubNotificationItems, type HubNotificationsValue } from '@/hooks/useHubNotificationItems'
 
-const EMPTY: HubNotificationsValue = { items: [], settled: false, multiplayer: { notifications: [], games: [], loaded: false, ready: false }, dismiss: () => {}, searchData: { emails: [], projects: [], personalTodos: [], guides: [], improvements: [], links: [] } }
+const EMPTY: HubNotificationsValue = { items: [], settled: false, multiplayer: { notifications: [], games: [], loaded: false, ready: false }, dismiss: () => {}, searchData: { emails: [], projects: [], personalTodos: [], guides: [], improvements: [], links: [] }, access: { revision: 0, refresh: () => {} } }
 
 const HubNotificationsContext = createContext<HubNotificationsValue>(EMPTY)
 
