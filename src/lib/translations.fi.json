@@ -545,7 +545,11 @@
     "accessRequest": {
       "requestAccess": "Pyyntö tutustua asiakirjoihin",
       "requestAgain": "Pyyntö uudelleen",
-      "pending": "Hyväksyntää odotetaan",
+      "pending": "Odottaa",
+      "pendingTeam": "Odottaa (tiimi)",
+      "requestForTeam": "Pyydä koko tiimille",
+      "onlyMe": "Vain minulle",
+      "wholeTeam": "Koko tiimilleni",
       "viewGuide": "Näytä opas",
       "submitted": "Lähetetty pyyntö ",
       "submitFailed": "Pyyntöä ei voitu lähettää"

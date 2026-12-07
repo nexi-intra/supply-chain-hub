@@ -528,8 +528,12 @@ const baseTranslations = {
       accessRequest: {
         requestAccess: "Anmod om adgang",
         requestAgain: "Anmod igen",
-        pending: "Afventer godkendelse",
-        viewGuide: "Se guide",
+        pending: "Afventer",
+        pendingTeam: "Afventer (team)",
+        requestForTeam: "Anmod for hele teamet",
+        onlyMe: "Kun mig",
+        wholeTeam: "Hele mit team",
+        viewGuide: "Vis guide",
         submitted: "Anmodning sendt — teamets manager skal godkende den først",
         submitFailed: "Kunne ikke sende anmodningen"
       },
@@ -2201,7 +2205,11 @@ const baseTranslations = {
       accessRequest: {
         requestAccess: "Request access",
         requestAgain: "Request again",
-        pending: "Awaiting approval",
+        pending: "Pending",
+        pendingTeam: "Pending (team)",
+        requestForTeam: "Request for the whole team",
+        onlyMe: "Only me",
+        wholeTeam: "My whole team",
         viewGuide: "View guide",
         submitted: "Request sent — the team's manager needs to approve it first",
         submitFailed: "Could not send the request"

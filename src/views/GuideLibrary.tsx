@@ -6,8 +6,11 @@ import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Plus, MagnifyingGlass, Books, Brain, Gear, ArrowLeft, Timer, FolderOpen, FileArrowUp, Buildings, LockKey, Clock, CheckCircle, XCircle, Eye, ClipboardText, FileDashed, Trash } from '@phosphor-icons/react'
-import { Guide, GuideAccessRequest } from '@/lib/types'
+import { Plus, MagnifyingGlass, Books, Brain, Gear, ArrowLeft, Timer, FolderOpen, FileArrowUp, Buildings, LockKey, Clock, CheckCircle, XCircle, Eye, ClipboardText, FileDashed, Trash, CaretDown, User, UsersThree } from '@phosphor-icons/react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Guide, GuideAccessRequest, type AccessScope } from '@/lib/types'
+import { libraryAccessState } from '@/lib/libraryAccess'
+import { useHubNotifications } from '@/contexts/HubNotificationsContext'
 import { guidePlainText, getReviewStatus, computeNextReviewAt, type ArchivedGuideEntry, type GuideDraft, type GuideReviewRequest } from '@/lib/guideTypes'
 import { GuideSearchIndex } from '@/lib/searchIndex'
 import { bumpVersion, saveVersionSnapshot, listDrafts, deleteDraft, saveDraft, draftLabel } from '@/lib/guideStore'
@@ -129,26 +132,40 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   // `selectedTeamId === null` betyder "vis mit eget team" (uændret adfærd, resten af filen).
   const [teams, setTeams] = useState<RegisteredTeam[]>([])
   const [currentTeamCode, setCurrentTeamCode] = useState<string | undefined>()
+  // Access checks use the home team, like the server (actor.home). Undefined until loaded: no access is assumed.
+  const [homeTeamCode, setHomeTeamCode] = useState<string | undefined>()
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
+  // The team whose guide is open in the viewer, so its files are read from that team's store.
+  const [viewTeamCode, setViewTeamCode] = useState<string | null>(null)
+  const { access } = useHubNotifications()
   const [otherTeamGuides, setOtherTeamGuides] = useState<Guide[]>([])
   const [foreignLinkTargets, setForeignLinkTargets] = useState<GuideLinkEntry[]>([])
   const [otherTeamRequests, setOtherTeamRequests] = useState<GuideAccessRequest[]>([])
   const [isLoadingOtherTeamGuides, setIsLoadingOtherTeamGuides] = useState(false)
   const otherTeamRequest = useRef(0)
-  const [submittingRequestGuideId, setSubmittingRequestGuideId] = useState<string | null>(null)
+  // Folder of the other team whose list is on screen; a reload of the same team keeps the list instead of the spinner.
+  const shownOtherTeam = useRef<string | null>(null)
   // `${action}:${id}` for the review/draft action being saved, so its button shows a spinner.
   const [reviewBusyKey, setReviewBusyKey] = useState<string | null>(null)
 
   useEffect(() => {
     if (!window.electronRegistry) return
     // Eget team skal ALDRIG optræde som en "andet team"-fane — der er ingen mening i at
-    // "anmode om adgang" til guides man allerede har fuld adgang til fra starten.
+    // "anmode om adgang" til guides man allerede har fuld adgang til fra starten. Det gælder
+    // både det aktive team og hjemmeteamet (serveren afviser anmodninger til hjemmeteamet).
     Promise.all([
       window.electronRegistry.listTeams(),
       window.electronRegistry.getCurrentTeam(),
-    ]).then(([allTeams, currentTeam]) => {
-      setTeams(allTeams.filter(team => team.teamId !== currentTeam?.teamId))
+      window.electronRegistry.listMyHubs().then(hubs => hubs.find(hub => hub.home)?.folderName, (error) => {
+        console.error('Kunne ikke hente hjemmeteamet:', error)
+        return null
+      }),
+    ]).then(([allTeams, currentTeam, homeCode]) => {
+      // null = listMyHubs failed: fall back to the active team (the behaviour before 1.7.2).
+      const home = homeCode === null ? currentTeam?.folderName : homeCode
+      setTeams(allTeams.filter(team => team.teamId !== currentTeam?.teamId && team.folderName !== home))
       setCurrentTeamCode(currentTeam?.folderName)
+      setHomeTeamCode(home)
     }).catch((error) => console.error('Kunne ikke hente teamlisten:', error))
   }, [])
 
@@ -163,6 +180,18 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     if (own !== undefined && own !== null) return own
     return window.electronRegistry?.readSharedGuideFile<T>(kind, guide.id, key)
   }), [kind])
+  // A guide from another team reads its images and files from that team's store. One loader per team.
+  const foreignFileLoader = useMemo(() => {
+    const loaders = new Map<string, (url: string) => Promise<Blob>>()
+    return (teamCode: string) => {
+      let loader = loaders.get(teamCode)
+      if (!loader) {
+        loader = (url: string) => fileStorage.downloadFile(url, key => window.electronRegistry!.readTeamKey(teamCode, key))
+        loaders.set(teamCode, loader)
+      }
+      return loader
+    }
+  }, [])
 
   const myGuides = useMemo(() => {
     const local = (guides || []).filter((g) => !isSharedGuide(g))
@@ -185,22 +214,20 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     let cancelled = false
     const api = window.electronRegistry
     setForeignLinkTargets([])
-    if ((!dialogOpen && !viewerOpen) || !api || !currentTeamCode || !teams.length) return
+    if ((!dialogOpen && !viewerOpen) || !api || !homeTeamCode || !teams.length) return
     const selectedTeams = teams.slice(0, 20)
     void api.readTeamsKeys(selectedTeams.map(team => ({ folderName: team.folderName, keys: [keys.items, keys.requests] }))).then(results => {
       if (cancelled) return
       const entries: GuideLinkEntry[] = selectedTeams.flatMap((team, index) => {
         const [rows, grants] = results[index] || []
         if (!Array.isArray(rows) || !Array.isArray(grants)) return []
-        return (rows as Guide[]).filter(guide => hasGuideLinkAccess(grants as GuideAccessRequest[], guide.id, userEmail, currentTeamCode))
-          .map(guide => ({ guide, scope: 'team' as const, teamCode: team.folderName,
-            fileLoader: (url: string) => fileStorage.downloadFile(url, key => api.readTeamKey(team.folderName, key)),
-          }))
+        return (rows as Guide[]).filter(guide => hasGuideLinkAccess(grants as GuideAccessRequest[], guide.id, userEmail, homeTeamCode))
+          .map(guide => ({ guide, scope: 'team' as const, teamCode: team.folderName, fileLoader: foreignFileLoader(team.folderName) }))
       })
       setForeignLinkTargets(entries)
     }).catch(error => { if (!cancelled) console.error('Could not verify linked team guides:', error) })
     return () => { cancelled = true }
-  }, [dialogOpen, viewerOpen, teams, currentTeamCode, userEmail, keys])
+  }, [dialogOpen, viewerOpen, teams, homeTeamCode, userEmail, keys, foreignFileLoader])
 
   // Genindlaeses hver gang editoren lukkes, saa listen afspejler en netop gemt
   // eller forkastet kladde uden at brugeren skal skifte visning.
@@ -253,18 +280,21 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
 
   const loadOtherTeamGuides = () => {
     const request = ++otherTeamRequest.current
-    if (!selectedTeamId) { setIsLoadingOtherTeamGuides(false); return }
-    const team = teams.find(tm => tm.teamId === selectedTeamId)
-    if (!team || !window.electronRegistry) { setIsLoadingOtherTeamGuides(false); return }
-    setIsLoadingOtherTeamGuides(true)
+    const team = selectedTeamId ? teams.find(tm => tm.teamId === selectedTeamId) : undefined
+    if (!team || !window.electronRegistry) { shownOtherTeam.current = null; setIsLoadingOtherTeamGuides(false); return }
+    // A reload of the list already on screen (access.revision changed) runs without the spinner.
+    const quiet = shownOtherTeam.current === team.folderName
+    if (!quiet) setIsLoadingOtherTeamGuides(true)
     window.electronRegistry.readTeamKeys(team.folderName, [keys.items, keys.requests]).then(([guidesData, requestsData]) => {
       if (request !== otherTeamRequest.current) return
+      shownOtherTeam.current = team.folderName
       setOtherTeamGuides((guidesData as Guide[]) || [])
       setOtherTeamRequests((requestsData as GuideAccessRequest[]) || [])
     }).catch((error) => {
       if (request !== otherTeamRequest.current) return
       // Uden dette blev spinneren staaende for evigt hvis drevet svigtede.
       console.error('Kunne ikke hente det andet teams guides:', error)
+      if (quiet) return
       setOtherTeamGuides([])
       setOtherTeamRequests([])
       toast.error(t.guideLibrary.loadOtherTeamFailed)
@@ -274,32 +304,24 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   useEffect(() => {
     loadOtherTeamGuides()
     return () => { otherTeamRequest.current++ }
-  }, [selectedTeamId, teams])
+  }, [selectedTeamId, teams, access.revision])
 
   // Anmodningen gemmes i den EJENDE teams egen store (registry:submit-guide-access-request),
   // så deres manager ser den som en helt normal del af deres eget team. Den vises som
   // "afventer" med det samme; skrivningen til det andet teams drev sker i baggrunden.
-  const handleRequestAccess = async (guide: Guide) => {
+  // `scope: 'team'` beder om adgang for hele hjemmeteamet.
+  const handleRequestAccess = (guide: Guide, scope: AccessScope) => {
     const team = teams.find(tm => tm.teamId === selectedTeamId)
     if (!team || !window.electronRegistry) return
     const registry = window.electronRegistry
-    setSubmittingRequestGuideId(guide.id)
-    let requestingTeamCode = currentTeamCode
-    try {
-      if (!requestingTeamCode) requestingTeamCode = (await registry.getCurrentTeam())?.folderName
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t.guideLibrary.accessRequest.submitFailed)
-      return
-    } finally {
-      setSubmittingRequestGuideId(null)
-    }
     const request: GuideAccessRequest = {
       id: newId('guide-access'),
       guideId: guide.id,
       guideTitle: guide.title,
-      requestingTeamCode: requestingTeamCode || '',
+      requestingTeamCode: homeTeamCode || '',
       requestingUserEmail: userEmail,
       requestingUserName: usersByEmail?.[userEmail]?.fullName || userEmail,
+      scope,
       status: 'pending',
       requestedAt: new Date().toISOString(),
     }
@@ -307,7 +329,8 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     setOtherTeamRequests(current => [...current, request])
     toast.success(t.guideLibrary.accessRequest.submitted)
     const submit = kind === 'knowledge' ? registry.submitKnowledgeAccessRequest : registry.submitGuideAccessRequest
-    void trackPendingWrite(Promise.resolve(submit(team.folderName, request))).then((ownRows: unknown) => {
+    void trackPendingWrite(Promise.resolve(submit<GuideAccessRequest>(team.folderName, { guideId: guide.id, scope }))).then((ownRows: unknown) => {
+      access.refresh()
       if (shownFor !== otherTeamRequest.current || !Array.isArray(ownRows)) return
       // Serveren tildeler sit eget id; erstat den viste anmodning med de gemte raekker.
       const saved = ownRows as GuideAccessRequest[]
@@ -319,17 +342,10 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     })
   }
 
-  // Nyeste anmodning fra MIG for en given guide (der kan i teorien være flere over tid,
-  // fx en afvist efterfulgt af en ny anmodning) — udløbet godkendelse tæller som "ingen".
-  const getMyRequestForGuide = (guideId: string): GuideAccessRequest | undefined => {
-    const mine = otherTeamRequests
-      .filter(r => r.guideId === guideId && r.requestingUserEmail === userEmail)
-      .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))
-    const latest = mine[0]
-    if (latest?.status === 'approved' && latest.expiresAt && new Date(latest.expiresAt) < new Date()) {
-      return undefined
-    }
-    return latest
+  const openOtherTeamGuide = (guide: Guide, teamCode: string) => {
+    setViewTeamCode(teamCode)
+    setViewGuide(guide)
+    setViewerOpen(true)
   }
 
   useEffect(() => {
@@ -346,7 +362,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
       if (e.key !== 'Escape') return
       if (categoryManagerOpen) { setCategoryManagerOpen(false); return }
       if (exportDialogOpen) { setExportDialogOpen(false); return }
-      if (viewerOpen) { setViewerOpen(false); setViewGuide(null); return }
+      if (viewerOpen) { setViewerOpen(false); setViewGuide(null); setViewTeamCode(null); return }
       if (dialogOpen) { setDialogOpen(false); setEditGuide(undefined); setImportDraft(null); return }
       if (isAnyModalOpen()) return
       onNavigateBack()
@@ -844,6 +860,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   }, [isImporting])
 
   const handleViewGuide = (guide: Guide) => {
+    setViewTeamCode(null)
     setViewGuide(guide)
     setViewerOpen(true)
   }
@@ -953,6 +970,22 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     )
   }
 
+  // Rendered in both the own-team and the other-team view, so "Vis guide" in another team's tab opens it there.
+  const guideViewer = (
+    <GuideViewer
+      guide={viewGuide}
+      linkTargets={linkTargets}
+      fileLoader={viewTeamCode ? foreignFileLoader(viewTeamCode)
+        : viewGuide && isSharedGuide(viewGuide) ? sharedFileLoader(viewGuide) : undefined}
+      open={viewerOpen}
+      onOpenChange={(open) => {
+        setViewerOpen(open)
+        if (!open) { setViewGuide(null); setViewTeamCode(null) }
+      }}
+      onEdit={viewGuide && !viewTeamCode && myGuides.some(g => g.id === viewGuide.id) ? handleEditGuide : undefined}
+    />
+  )
+
   if (selectedTeamId) {
     const otherTeam = teams.find(team => team.teamId === selectedTeamId)
     return (
@@ -1000,7 +1033,15 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {otherTeamGuides.map((guide) => {
-                  const myRequest = getMyRequestForGuide(guide.id)
+                  const state = libraryAccessState(otherTeamRequests, guide.id, userEmail, homeTeamCode)
+                  const teamPending = state.team?.status === 'pending'
+                  const pendingBadge = (scope: AccessScope) => (
+                    <Badge variant="secondary" className="gap-1.5">
+                      <Clock size={14} weight="bold" />
+                      {scope === 'team' ? t.guideLibrary.accessRequest.pendingTeam : t.guideLibrary.accessRequest.pending}
+                    </Badge>
+                  )
+                  const declined = [state.personal?.status, state.team?.status].some(status => status === 'rejected' || status === 'revoked')
                   return (
                     <div
                       key={guide.id}
@@ -1013,28 +1054,42 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
                           <Badge variant="outline" className="mt-1">{guide.category}</Badge>
                         </div>
                       </div>
-                      <div className="flex-shrink-0">
-                        {myRequest?.status === 'approved' ? (
-                          <Button size="sm" className="gap-1.5" onClick={() => { setViewGuide(guide); setViewerOpen(true) }}>
-                            <Eye size={16} weight="bold" />
-                            {t.guideLibrary.accessRequest.viewGuide}
-                          </Button>
-                        ) : myRequest?.status === 'pending' ? (
-                          <Badge variant="secondary" className="gap-1.5">
-                            <Clock size={14} weight="bold" />
-                            {t.guideLibrary.accessRequest.pending}
-                          </Badge>
+                      <div className="flex-shrink-0 flex flex-col items-end gap-1.5">
+                        {state.hasAccess ? (
+                          <>
+                            <Button size="sm" className="gap-1.5" onClick={() => otherTeam && openOtherTeamGuide(guide, otherTeam.folderName)}>
+                              <Eye size={16} weight="bold" />
+                              {t.guideLibrary.accessRequest.viewGuide}
+                            </Button>
+                            {teamPending ? pendingBadge('team') : state.team?.status !== 'approved' && (
+                              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => handleRequestAccess(guide, 'team')}>
+                                <UsersThree size={16} weight="bold" />
+                                {t.guideLibrary.accessRequest.requestForTeam}
+                              </Button>
+                            )}
+                          </>
+                        ) : teamPending || state.personal?.status === 'pending' ? (
+                          pendingBadge(teamPending ? 'team' : 'user')
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="gap-1.5"
-                            loading={submittingRequestGuideId === guide.id}
-                            onClick={() => handleRequestAccess(guide)}
-                          >
-                            <LockKey size={16} weight="bold" />
-                            {myRequest?.status === 'rejected' ? t.guideLibrary.accessRequest.requestAgain : t.guideLibrary.accessRequest.requestAccess}
-                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button size="sm" variant="outline" className="gap-1.5">
+                                <LockKey size={16} weight="bold" />
+                                {declined ? t.guideLibrary.accessRequest.requestAgain : t.guideLibrary.accessRequest.requestAccess}
+                                <CaretDown size={14} weight="bold" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onSelect={() => handleRequestAccess(guide, 'user')}>
+                                <User size={16} className="mr-2" />
+                                {t.guideLibrary.accessRequest.onlyMe}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => handleRequestAccess(guide, 'team')}>
+                                <UsersThree size={16} className="mr-2" />
+                                {t.guideLibrary.accessRequest.wholeTeam}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         )}
                       </div>
                     </div>
@@ -1044,6 +1099,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
             )}
           </Card>
         </div>
+        {guideViewer}
       </div>
     )
   }
@@ -1386,19 +1442,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
           : (language === 'da' ? 'Send til review' : language === 'fi' ? 'Lähetä tarkistettavaksi' : language === 'sv' ? 'Skicka till granskning' : 'Submit for review')}
       />
 
-      <GuideViewer
-        guide={viewGuide}
-        linkTargets={linkTargets}
-        fileLoader={selectedTeamId ? linkTargets.find(entry => entry.guide.id === viewGuide?.id
-          && entry.teamCode === teams.find(team => team.teamId === selectedTeamId)?.folderName)?.fileLoader
-          : viewGuide && isSharedGuide(viewGuide) ? sharedFileLoader(viewGuide) : undefined}
-        open={viewerOpen}
-        onOpenChange={(open) => {
-          setViewerOpen(open)
-          if (!open) setViewGuide(null)
-        }}
-        onEdit={viewGuide && myGuides.some(g => g.id === viewGuide.id) ? handleEditGuide : undefined}
-      />
+      {guideViewer}
 
       <CategoryManager
         open={categoryManagerOpen}

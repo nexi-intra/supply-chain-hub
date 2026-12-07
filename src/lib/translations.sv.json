@@ -545,7 +545,11 @@
     "accessRequest": {
       "requestAccess": "Begär åtkomst",
       "requestAgain": "Begär igen",
-      "pending": "Väntar på godkännande",
+      "pending": "Väntar",
+      "pendingTeam": "Väntar (team)",
+      "requestForTeam": "Begär för hela teamet",
+      "onlyMe": "Bara mig",
+      "wholeTeam": "Hela mitt team",
       "viewGuide": "Visa guide",
       "submitted": "Begäran skickad — teamets manager måste godkänna den först",
       "submitFailed": "Kunde inte skicka begäran"

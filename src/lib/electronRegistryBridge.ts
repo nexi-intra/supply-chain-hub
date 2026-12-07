@@ -1,6 +1,8 @@
 // Raw API exposed by electron/preload.cjs for the central Supply Chain Hub
 // team-/user-registry (see electron/registry.cjs). Electron-only — undefined
 // when running in the browser (npm run dev), where multi-tenancy doesn't apply.
+import type { AccessScope } from './types'
+
 export interface RegisteredTeam {
   teamId: string
   name: string
@@ -47,6 +49,12 @@ export interface ExtraManager {
   homeTeam: { teamId: string; name: string; abbreviation: string } | null
 }
 
+/** The server fills in the rest of the row (team, e-mail, name, time). Scope defaults to 'user'. */
+export interface AccessRequestInput {
+  guideId: string
+  scope?: AccessScope
+}
+
 export interface ElectronRegistryApi {
   lookupTeam(email: string): Promise<RegisteredTeam | null>
   listTeams(): Promise<RegisteredTeam[]>
@@ -68,6 +76,6 @@ export interface ElectronRegistryApi {
   readTeamKeys(folderName: string, keys: string[]): Promise<unknown[]>
   readTeamsKeys(requests: Array<{ folderName: string; keys: string[] }>): Promise<unknown[][]>
   readSharedGuideFile<T = unknown>(kind: 'guides' | 'knowledge', guideId: string, key: string): Promise<T>
-  submitGuideAccessRequest<T = unknown>(folderName: string, request: T): Promise<T[]>
-  submitKnowledgeAccessRequest<T = unknown>(folderName: string, request: T): Promise<T[]>
+  submitGuideAccessRequest<T = unknown>(folderName: string, request: AccessRequestInput): Promise<T[]>
+  submitKnowledgeAccessRequest<T = unknown>(folderName: string, request: AccessRequestInput): Promise<T[]>
 }
