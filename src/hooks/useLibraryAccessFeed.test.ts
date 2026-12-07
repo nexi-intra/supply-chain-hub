@@ -114,6 +114,25 @@ describe('useLibraryAccessFeed', () => {
     expect(registry.readTeamsKeys).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the newest load when an older one finishes last', async () => {
+    const { registry } = stubWindow({ teams: { B: [[], []] } })
+    const pending: Array<(value: unknown[][][]) => void> = []
+    registry.readTeamsKeys.mockImplementation(() => new Promise(resolve => { pending.push(resolve) }))
+    const feed = useLibraryAccessFeed('user@example.test', false)
+    await flush()
+    feed.refresh()
+    await flush()
+    expect(pending).toHaveLength(2)
+    const [resolveA, resolveB] = pending
+    const stale = row('mine', { requestingTeamCode: 'A' })
+    const handled = row('mine', { requestingTeamCode: 'A', status: 'approved' })
+    resolveB([[[handled], []]])
+    await flush()
+    resolveA([[[stale], []]])
+    await flush()
+    expect(latest().myAccessDecisions).toEqual([{ kind: 'guides', teamCode: 'B', request: handled }])
+  })
+
   it('keeps the last rows and logs when a read fails', async () => {
     vi.useFakeTimers()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})

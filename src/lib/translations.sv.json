@@ -239,16 +239,21 @@
     },
     "guideAccessRequests": {
       "title": "Förfrågningar om guideåtkomst",
-      "description": "Användare från andra team kan begära åtkomst till era guider. Ett godkännande ger 2 dagars åtkomst till själva innehållet.",
+      "description": "Användare från andra team kan begära åtkomst till era guider för sig själva eller för hela sitt team. Åtkomsten gäller tills en manager tar bort den.",
       "none": "Inga väntande förfrågningar",
       "approve": "Godkänn",
       "reject": "Avslå",
       "approved": "Åtkomst godkänd",
-      "rejected": "Förfrågan avslagen"
+      "rejected": "Förfrågan avslagen",
+      "wholeTeam": "Hela {team}, skickat av {name}",
+      "hasAccessTitle": "Har åtkomst",
+      "hasAccessNone": "Ingen har åtkomst just nu",
+      "revoke": "Ta bort åtkomst",
+      "revoked": "Åtkomst borttagen"
     },
     "knowledgeAccessRequests": {
       "title": "Förfrågningar om Knowledge Base-åtkomst",
-      "description": "Användare från andra team kan begära åtkomst till era artiklar. Ett godkännande ger 2 dagars åtkomst till själva innehållet.",
+      "description": "Användare från andra team kan begära åtkomst till era artiklar för sig själva eller för hela sitt team. Åtkomsten gäller tills en manager tar bort den.",
       "none": "Inga väntande förfrågningar"
     },
     "permissions": {

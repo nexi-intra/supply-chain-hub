@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { activeAccessGrants, hasLibraryAccess, isActiveAccessRow, libraryAccessState, loadAccessRequests, reviewAccessRequest, revokeAccess } from './libraryAccess'
+import { activeAccessGrants, groupGrantsByGuide, hasLibraryAccess, isActiveAccessRow, libraryAccessState, loadAccessRequests, reviewAccessRequest, revokeAccess } from './libraryAccess'
 import type { GuideAccessRequest } from './types'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -161,5 +161,25 @@ describe('access rule', () => {
     expect(activeAccessGrants([permanent, otherTeam, superseded, supersededBy, expiredTeam, teamApproved, revokedTeam, unknownScope], now).map((row) => row.id))
       .toEqual(['p1', 'p2'])
     expect(activeAccessGrants([revokedTeam, teamApproved], now).map((row) => row.id)).toEqual(['t1'])
+  })
+})
+
+describe('groupGrantsByGuide', () => {
+  const grant: GuideAccessRequest = {
+    id: 'a1', guideId: 'g1', guideTitle: 'Old title', requestingTeamCode: 'B', requestingUserEmail: 'user@example.test',
+    requestingUserName: 'Synthetic User', status: 'approved', requestedAt: '2026-09-01T00:00:00Z',
+  }
+
+  it('skips grants for guides that no longer exist', () => {
+    expect(groupGrantsByGuide([{ ...grant, guideId: 'removed' }], [{ id: 'g1', title: 'Guide one' }])).toEqual([])
+  })
+
+  it('uses the current guide title, not the title stored on the request', () => {
+    const team = { ...grant, id: 'a2', scope: 'team' as const }
+    const other = { ...grant, id: 'a3', guideId: 'g2' }
+    expect(groupGrantsByGuide([grant, other, team], [{ id: 'g1', title: 'Renamed guide' }, { id: 'g2', title: 'Guide two' }])).toEqual([
+      { guideId: 'g1', title: 'Renamed guide', grants: [grant, team] },
+      { guideId: 'g2', title: 'Guide two', grants: [other] },
+    ])
   })
 })

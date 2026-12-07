@@ -25,8 +25,10 @@ import { vacationPreviewEntries } from '@/lib/vacationPreview'
 import { appendToKvArray, updateKvArrayItem, removeFromKvArray, upsertInKvArray, setKvObjectField, deleteKvObjectField, replaceKvObjectField } from '@/lib/kvArrays'
 import { useOptimisticList } from '@/hooks/useOptimisticList'
 import { decideVacationRequests } from '@/lib/vacationRequests'
-import { loadAccessRequests, reviewAccessRequest } from '@/lib/libraryAccess'
-import type { LibraryKind } from '@/lib/libraryConfig'
+import { activeAccessGrants, groupGrantsByGuide, loadAccessRequests, reviewAccessRequest, revokeAccess } from '@/lib/libraryAccess'
+import { LIBRARY_KEYS, type LibraryKind } from '@/lib/libraryConfig'
+import type { Guide } from '@/lib/guideTypes'
+import { useHubNotifications } from '@/contexts/HubNotificationsContext'
 import { cn } from '@/lib/utils'
 import { isAnyModalOpen } from '@/lib/modalStack'
 import { consumeNavigationParams, navigateTo, peekNavigationParams } from '@/lib/appNavigation'
@@ -161,11 +163,24 @@ export function ManagerPanel({ onNavigateBack, onLogout, userEmail }: ManagerPan
   const [knowledgeAccessRequests, setKnowledgeAccessRequests] = useState<GuideAccessRequest[]>([])
   const pendingKnowledgeAccessRequests = useMemo(() => knowledgeAccessRequests.filter(r => r.status === 'pending'), [knowledgeAccessRequests])
   const pendingLibraryAccessCount = pendingGuideAccessRequests.length + pendingKnowledgeAccessRequests.length
+  // The active team's own guides/articles, for current titles under "Har adgang".
+  const [libraryItems, setLibraryItems] = useState<Record<LibraryKind, Pick<Guide, 'id' | 'title'>[]>>({ guides: [], knowledge: [] })
+  const libraryAccessGrants = useMemo(() => ({
+    guides: groupGrantsByGuide(activeAccessGrants(guideAccessRequests), libraryItems.guides),
+    knowledge: groupGrantsByGuide(activeAccessGrants(knowledgeAccessRequests), libraryItems.knowledge),
+  }), [guideAccessRequests, knowledgeAccessRequests, libraryItems])
+  const { access: accessFeed } = useHubNotifications()
 
   const loadGuideAccessRequests = async () => {
-    const [guideRequests, knowledgeRequests] = await Promise.all([loadAccessRequests('guides'), loadAccessRequests('knowledge')])
+    const [guideRequests, knowledgeRequests, guides, knowledge] = await Promise.all([
+      loadAccessRequests('guides'),
+      loadAccessRequests('knowledge'),
+      window.kv.get<Guide[]>(LIBRARY_KEYS.guides.items),
+      window.kv.get<Guide[]>(LIBRARY_KEYS.knowledge.items),
+    ])
     setGuideAccessRequests(guideRequests)
     setKnowledgeAccessRequests(knowledgeRequests)
+    setLibraryItems({ guides: guides || [], knowledge: knowledge || [] })
   }
 
   useEffect(() => {
@@ -396,12 +411,28 @@ export function ManagerPanel({ onNavigateBack, onLogout, userEmail }: ManagerPan
     const setRequests = kind === 'guides' ? setGuideAccessRequests : setKnowledgeAccessRequests
     setRequests(current => current.map(item => item.id === request.id ? { ...item, status } : item))
     toast.success(status === 'approved' ? t.managerPanel.guideAccessRequests.approved : t.managerPanel.guideAccessRequests.rejected)
-    void reviewAccessRequest(kind, request, status, userEmail).catch(error => {
+    void reviewAccessRequest(kind, request, status, userEmail).then(() => accessFeed.refresh(), error => {
       console.error('Kunne ikke gemme adgangsanmodningen:', error)
       setRequests(current => current.map(item => item.id === request.id ? request : item))
       toast.error(t.profile.errors.generic)
     })
   }
+
+  // The grant leaves "Har adgang" at once; a failed save puts it back.
+  const handleRevokeLibraryAccess = (kind: LibraryKind, grant: GuideAccessRequest) => {
+    const setRequests = kind === 'guides' ? setGuideAccessRequests : setKnowledgeAccessRequests
+    setRequests(current => current.map(item => item.id === grant.id ? { ...item, status: 'revoked' } : item))
+    toast.success(t.managerPanel.guideAccessRequests.revoked)
+    void revokeAccess(kind, grant, userEmail).then(() => accessFeed.refresh(), error => {
+      console.error('Kunne ikke fjerne adgangen:', error)
+      setRequests(current => current.map(item => item.id === grant.id ? grant : item))
+      toast.error(t.profile.errors.generic)
+    })
+  }
+
+  const accessRequester = (request: GuideAccessRequest) => request.scope === 'team'
+    ? t.managerPanel.guideAccessRequests.wholeTeam.replace('{team}', request.requestingTeamCode).replace('{name}', request.requestingUserName)
+    : `${request.requestingUserName} (${request.requestingTeamCode})`
 
   // Telefon og brugernavn er allerede hentet af loadUsers, saa dialogen aabner
   // med det samme i stedet for at vente paa endnu et opslag mod drevet.
@@ -1801,9 +1832,9 @@ export function ManagerPanel({ onNavigateBack, onLogout, userEmail }: ManagerPan
 
           <TabsContent value="guide-access" className="space-y-6">
             {([
-              { kind: 'guides' as const, Icon: LockKey, title: t.managerPanel.guideAccessRequests.title, description: t.managerPanel.guideAccessRequests.description, none: t.managerPanel.guideAccessRequests.none, pending: pendingGuideAccessRequests },
-              { kind: 'knowledge' as const, Icon: Brain, title: t.managerPanel.knowledgeAccessRequests.title, description: t.managerPanel.knowledgeAccessRequests.description, none: t.managerPanel.knowledgeAccessRequests.none, pending: pendingKnowledgeAccessRequests },
-            ]).map(({ kind, Icon, title, description, none, pending }) => (
+              { kind: 'guides' as const, Icon: LockKey, title: t.managerPanel.guideAccessRequests.title, description: t.managerPanel.guideAccessRequests.description, none: t.managerPanel.guideAccessRequests.none, pending: pendingGuideAccessRequests, grants: libraryAccessGrants.guides },
+              { kind: 'knowledge' as const, Icon: Brain, title: t.managerPanel.knowledgeAccessRequests.title, description: t.managerPanel.knowledgeAccessRequests.description, none: t.managerPanel.knowledgeAccessRequests.none, pending: pendingKnowledgeAccessRequests, grants: libraryAccessGrants.knowledge },
+            ]).map(({ kind, Icon, title, description, none, pending, grants }) => (
             <Card key={kind} className="p-6">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
@@ -1833,7 +1864,7 @@ export function ManagerPanel({ onNavigateBack, onLogout, userEmail }: ManagerPan
                       <div className="min-w-0">
                         <div className="font-bold truncate">{request.guideTitle}</div>
                         <div className="text-sm text-muted-foreground truncate">
-                          {request.requestingUserName} ({request.requestingTeamCode})
+                          {accessRequester(request)}
                         </div>
                       </div>
                       <div className="flex gap-2 flex-shrink-0">
@@ -1855,6 +1886,36 @@ export function ManagerPanel({ onNavigateBack, onLogout, userEmail }: ManagerPan
                   ))}
                 </div>
               )}
+              <div className="mt-6">
+                <h3 className="text-lg font-semibold mb-3">{t.managerPanel.guideAccessRequests.hasAccessTitle}</h3>
+                {grants.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t.managerPanel.guideAccessRequests.hasAccessNone}</p>
+                ) : (
+                  <div className="space-y-3">
+                    {grants.map((group) => (
+                      <div key={group.guideId} className="p-4 rounded-md border bg-card">
+                        <div className="font-bold truncate mb-2">{group.title}</div>
+                        <div className="space-y-2">
+                          {group.grants.map((grant) => (
+                            <div key={grant.id} className="flex items-center justify-between gap-4">
+                              <div className="text-sm text-muted-foreground truncate min-w-0">{accessRequester(grant)}</div>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1.5 flex-shrink-0 text-destructive hover:bg-destructive/10"
+                                onClick={() => handleRevokeLibraryAccess(kind, grant)}
+                              >
+                                <X size={16} weight="bold" />
+                                {t.managerPanel.guideAccessRequests.revoke}
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </Card>
             ))}
           </TabsContent>

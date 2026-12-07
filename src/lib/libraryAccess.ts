@@ -60,6 +60,14 @@ export function activeAccessGrants<T extends AccessRow>(rows: readonly T[], now 
   return [...newest.values()].filter(row => isActiveAccessRow(row, now))
 }
 
+/** Grants per guide in the library's order, titled by the current guide. Grants for removed guides are skipped. */
+export function groupGrantsByGuide<T extends AccessRow>(grants: readonly T[], guides: readonly { id: string; title: string }[]): Array<{ guideId: string; title: string; grants: T[] }> {
+  return list(guides).flatMap(guide => {
+    const own = list(grants).filter(grant => grant?.guideId === guide?.id)
+    return own.length ? [{ guideId: guide.id, title: guide.title, grants: own }] : []
+  })
+}
+
 export async function loadAccessRequests(kind: LibraryKind): Promise<GuideAccessRequest[]> {
   return (await window.kv.get<GuideAccessRequest[]>(LIBRARY_KEYS[kind].requests)) || []
 }

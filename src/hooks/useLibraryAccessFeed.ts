@@ -67,7 +67,10 @@ export function useLibraryAccessFeed(userEmail: string, isManager: boolean): Lib
 
   useEffect(() => {
     let active = true
+    // Loads can overlap (poll and refresh); only the most recently started one may commit.
+    let latestLoad = 0
     const load = async () => {
+      const loadId = ++latestLoad
       const previous = last.current.state
       const [managerRows, decisions] = await Promise.all([
         isManager
@@ -75,7 +78,7 @@ export function useLibraryAccessFeed(userEmail: string, isManager: boolean): Lib
           : Promise.resolve(undefined),
         readMyDecisions(userEmail).catch(error => { console.error('Could not read my access decisions', error); return previous.myAccessDecisions }),
       ])
-      if (!active) return
+      if (!active || loadId !== latestLoad) return
       const serialized = JSON.stringify([managerRows, decisions])
       if (serialized === last.current.serialized) return
       const state = { accessRequests: managerRows, myAccessDecisions: decisions, revision: last.current.state.revision + 1 }

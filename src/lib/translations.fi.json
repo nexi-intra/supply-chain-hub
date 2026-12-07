@@ -239,16 +239,21 @@
     },
     "guideAccessRequests": {
       "title": "Oppaan käyttöpyynnöt",
-      "description": "Käyttäjät muista joukkueista voivat pyytää pääsyä oppaisiin. Hyväksynnällä myönnetään kaksi päivää aikaa tutustua todelliseen sisältöön.",
+      "description": "Muiden tiimien käyttäjät voivat pyytää pääsyä oppaisiinne itselleen tai koko tiimilleen. Pääsy on voimassa, kunnes manageri poistaa sen.",
       "none": "Ei vireillä olevia pyyntöjä",
       "approve": "Hyväksyvät",
       "reject": "Hylkää",
       "approved": "Pääsy hyväksytty",
-      "rejected": "Pyyntö hylätty"
+      "rejected": "Pyyntö hylätty",
+      "wholeTeam": "Koko {team}, lähettäjä {name}",
+      "hasAccessTitle": "Joilla on pääsy",
+      "hasAccessNone": "Kenelläkään ei ole pääsyä tällä hetkellä",
+      "revoke": "Poista pääsy",
+      "revoked": "Pääsy poistettu"
     },
     "knowledgeAccessRequests": {
       "title": "Knowledge Base -käyttöpyynnöt",
-      "description": "Muiden tiimien käyttäjät voivat pyytää pääsyä teidän artikkeleihinne. Hyväksyntä antaa kahden päivän pääsyn varsinaiseen sisältöön.",
+      "description": "Muiden tiimien käyttäjät voivat pyytää pääsyä artikkeleihinne itselleen tai koko tiimilleen. Pääsy on voimassa, kunnes manageri poistaa sen.",
       "none": "Ei vireillä olevia pyyntöjä"
     },
     "permissions": {

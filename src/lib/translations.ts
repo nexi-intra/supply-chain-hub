@@ -243,16 +243,21 @@ const baseTranslations = {
       },
       guideAccessRequests: {
         title: "Guide-adgangsanmodninger",
-        description: "Andre teams' brugere kan anmode om adgang til jeres guides. Godkendelse giver 2 dages adgang til selve indholdet.",
+        description: "Andre teams' brugere kan anmode om adgang til jeres guides for sig selv eller for hele deres team. Adgangen gælder, indtil en manager fjerner den.",
         none: "Ingen afventende anmodninger",
         approve: "Godkend",
         reject: "Afvis",
         approved: "Adgang godkendt",
-        rejected: "Anmodning afvist"
+        rejected: "Anmodning afvist",
+        wholeTeam: "Hele {team}, sendt af {name}",
+        hasAccessTitle: "Har adgang",
+        hasAccessNone: "Ingen har adgang lige nu",
+        revoke: "Fjern adgang",
+        revoked: "Adgang fjernet"
       },
       knowledgeAccessRequests: {
         title: "Knowledge Base-adgangsanmodninger",
-        description: "Andre teams' brugere kan anmode om adgang til jeres vidensartikler. Godkendelse giver 2 dages adgang til selve indholdet.",
+        description: "Andre teams' brugere kan anmode om adgang til jeres vidensartikler for sig selv eller for hele deres team. Adgangen gælder, indtil en manager fjerner den.",
         none: "Ingen afventende anmodninger"
       },
       permissions: {
@@ -1911,16 +1916,21 @@ const baseTranslations = {
       },
       guideAccessRequests: {
         title: "Guide Access Requests",
-        description: "Users from other teams can request access to your guides. Approval grants 2 days of access to the actual content.",
+        description: "Users from other teams can request access to your guides for themselves or for their whole team. Access lasts until a manager removes it.",
         none: "No pending requests",
         approve: "Approve",
         reject: "Reject",
         approved: "Access approved",
-        rejected: "Request rejected"
+        rejected: "Request rejected",
+        wholeTeam: "All of {team}, sent by {name}",
+        hasAccessTitle: "Has access",
+        hasAccessNone: "Nobody has access right now",
+        revoke: "Remove access",
+        revoked: "Access removed"
       },
       knowledgeAccessRequests: {
         title: "Knowledge Base Access Requests",
-        description: "Users from other teams can request access to your knowledge articles. Approval grants 2 days of access to the actual content.",
+        description: "Users from other teams can request access to your knowledge articles for themselves or for their whole team. Access lasts until a manager removes it.",
         none: "No pending requests"
       },
       permissions: {
