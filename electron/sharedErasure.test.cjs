@@ -114,3 +114,14 @@ test('eraseSharedUserData pseudonymises reporter and resolver in guide-feedback'
   assert.ok(!JSON.stringify(data).toLowerCase().includes('anna@example.test'))
   assert.equal((await eraseSharedUserData(f, 'anna@example.test', 'Anna Andersen')).feedback, false)
 })
+
+test('eraseSharedUserData clears a reporterName stored before a name change', async t => {
+  const f = await fixture(t)
+  const report = (id, reporterEmail, reporterName) => ({ id, library: 'guides', ownerTeamCode: 'OPS', guideId: 'g1', guideTitle: 'Pakning', type: 'wrong', comment: 'Trin 2 er forkert', reporterEmail, reporterName, reporterTeamCode: 'SC', createdAt: '2026-10-01T12:00:00.000Z', status: 'open' })
+  f.shared.set('guide-feedback', { items: [report('f1', 'Anna@example.test', 'Anna Holm'), report('f2', 'bo@example.test', 'Bo Bertelsen')], operations: [] })
+  // Anna was "Anna Holm" when she reported, and is "Anna Andersen" now.
+  assert.equal((await eraseSharedUserData(f, 'anna@example.test', 'Anna Andersen')).feedback, true)
+  const data = f.shared.get('guide-feedback', { skipCache: true })
+  assert.deepEqual(data.items.map(item => [item.reporterEmail, item.reporterName]), [[aliasFor('anna@example.test'), DELETED_NAME], ['bo@example.test', 'Bo Bertelsen']])
+  assert.ok(!JSON.stringify(data).includes('Anna Holm'))
+})

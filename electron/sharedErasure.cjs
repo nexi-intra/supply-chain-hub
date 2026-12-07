@@ -62,7 +62,12 @@ async function eraseSharedUserData({ shared, games }, rawEmail, fullName) {
   // Links stay for the team; who created, suggested or reported them becomes "Slettet bruger".
   result.links = await rewrite(shared, 'link-library', library => pseudonymise(library, email, fullName, alias))
   // Guide reports stay with the guide owners; reporter and resolver (also a reviewer copied into resolvedBy) become "Slettet bruger".
-  result.feedback = await rewrite(shared, 'guide-feedback', feedback => pseudonymise(feedback, email, fullName, alias))
+  // The stored reporterName may be an older name than fullName, so it is cleared on every report the person made.
+  result.feedback = await rewrite(shared, 'guide-feedback', feedback => {
+    const next = pseudonymise(feedback, email, fullName, alias)
+    if (!Array.isArray(next?.items)) return next
+    return { ...next, items: next.items.map(item => item && typeof item === 'object' && item.reporterEmail === alias ? { ...item, reporterName: DELETED_NAME } : item) }
+  })
 
   result.multiplayer = await rewrite(shared, 'multiplayer-index', index => {
     const next = pseudonymise(index, email, fullName, alias)
