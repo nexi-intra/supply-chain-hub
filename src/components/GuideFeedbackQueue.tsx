@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ChatCircleText, PencilSimple, X } from '@phosphor-icons/react'
+import { Buildings, ChatCircleText, Eye, PencilSimple, X } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -9,23 +9,31 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useHubNotifications } from '@/contexts/HubNotificationsContext'
 import { useLibraryLanguage } from '@/contexts/LibraryContext'
-import { REJECT_REASON_LIMIT, feedbackErrorCode, groupFeedbackForQueue, isValidRejectReason, type FeedbackType, type GuideFeedback, type HandledGuideFeedback } from '@/lib/guideFeedback'
+import { REJECT_REASON_LIMIT, feedbackErrorCode, feedbackOwnerLabel, groupFeedbackForQueue, isValidRejectReason, splitFeedbackByHub, type FeedbackType, type GuideFeedback, type HandledGuideFeedback } from '@/lib/guideFeedback'
+import type { GuideReviewRequest } from '@/lib/guideTypes'
 import { relativeTime } from '@/lib/multiplayerView'
 
 interface GuideFeedbackQueueProps {
   /** "Ret guiden" on one report: the guide and the reports the fix starts with. */
   onFixGuide: (guideId: string, items: GuideFeedback[]) => void
+  /** The guides in the active hub's library; reports on other guides are fixed from the hub that owns them. */
+  ownGuideIds: ReadonlySet<string>
+  currentTeamCode: string | undefined
+  /** The active team's review requests, so a report being fixed can link to its request. */
+  reviewRequests: readonly GuideReviewRequest[]
+  onOpenReviewRequest: (request: GuideReviewRequest) => void
 }
 
 const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
 
 /** "Fejl og forslag til dine guides" at the top of "Review og kladder": the reports the user may handle in this library. Hidden when there are none. */
-export function GuideFeedbackQueue({ onFixGuide }: GuideFeedbackQueueProps) {
+export function GuideFeedbackQueue({ onFixGuide, ownGuideIds, currentTeamCode, reviewRequests, onOpenReviewRequest }: GuideFeedbackQueueProps) {
   const { t, language, kind } = useLibraryLanguage()
   const labels = t.guideLibrary.feedbackQueue
   const { feedback } = useHubNotifications()
   const id = useId()
   const groups = useMemo(() => groupFeedbackForQueue(feedback.toHandle, kind), [feedback.toHandle, kind])
+  const fixableHere = useMemo(() => new Set(splitFeedbackByHub(feedback.toHandle, ownGuideIds, currentTeamCode).here.map(item => item.id)), [feedback.toHandle, ownGuideIds, currentTeamCode])
   const [rejecting, setRejecting] = useState<HandledGuideFeedback | null>(null)
   const [reason, setReason] = useState('')
   const [sending, setSending] = useState(false)
@@ -81,11 +89,15 @@ export function GuideFeedbackQueue({ onFixGuide }: GuideFeedbackQueueProps) {
               <ul className="space-y-3">
                 {group.items.map(item => {
                   const inReview = item.status === 'in-review'
+                  const here = fixableHere.has(item.id)
+                  const ownerTeam = feedbackOwnerLabel(item)
+                  const linkedRequest = inReview && item.reviewTeamCode === currentTeamCode ? reviewRequests.find(request => request.id === item.reviewRequestId) : undefined
                   return (
                     <li key={item.id} className="rounded-md border bg-muted/20 p-3 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={item.type === 'suggestion' ? 'secondary' : 'outline'}>{typeLabel[item.type]}</Badge>
                         {inReview && <Badge variant="secondary">{labels.inReview}</Badge>}
+                        {!here && <Badge variant="outline" className="gap-1"><Buildings size={12} weight="bold" aria-hidden="true" />{ownerTeam}</Badge>}
                         <span className="text-xs text-muted-foreground">
                           {fill(labels.reporter, { name: reporterOf(item), team: item.reporterTeamCode })} · <time dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString(language)}>{relativeTime(item.createdAt, now, language)}</time>
                         </span>
@@ -109,8 +121,11 @@ export function GuideFeedbackQueue({ onFixGuide }: GuideFeedbackQueueProps) {
                         </div>
                       )}
                       <div className="flex flex-wrap justify-end gap-2">
+                        {linkedRequest && (linkedRequest.proposedGuide || linkedRequest.baseGuide) && <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onOpenReviewRequest(linkedRequest)}><Eye size={16} />{labels.openReview}</Button>}
                         <Button size="sm" variant="outline" className="gap-1.5 text-destructive" onClick={() => openReject(item)}><X size={16} />{labels.reject}</Button>
-                        {!inReview && <Button size="sm" className="gap-1.5" onClick={() => onFixGuide(item.guideId, [item])}><PencilSimple size={16} />{labels.fix}</Button>}
+                        {!inReview && (here
+                          ? <Button size="sm" className="gap-1.5" onClick={() => onFixGuide(item.guideId, [item])}><PencilSimple size={16} />{labels.fix}</Button>
+                          : <Button size="sm" variant="secondary" className="gap-1.5" disabled><Buildings size={16} />{fill(labels.openIn, { team: ownerTeam })}</Button>)}
                       </div>
                     </li>
                   )

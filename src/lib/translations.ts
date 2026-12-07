@@ -579,7 +579,14 @@ const baseTranslations = {
         rejectFailed: "Kunne ikke afvise. Prøv igen.",
         alreadyHandled: "En anden har allerede behandlet sagen.",
         guideMissing: "Guiden kan ikke åbnes her. Den er slettet eller hører til et andet team.",
-        openBadge: "{count} åbne fejl og forslag"
+        openBadge: "{count} åbne fejl og forslag",
+        openIn: "Åbn i {team}",
+        openReview: "Vis review-anmodningen",
+        startFixFailed: "Rettelsen er sendt til review, men sagen kunne ikke knyttes til den. Den står stadig som åben.",
+        panelTitle: "Fejl og forslag",
+        panelDescription: "Markér de sager, rettelsen dækker. De knyttes til review-anmodningen, når du sender den.",
+        panelEmpty: "Der er ingen åbne sager på guiden.",
+        stepMarker: "Fejl eller forslag til dette trin"
       }
     },
     guideCard: {
@@ -2303,7 +2310,14 @@ const baseTranslations = {
         rejectFailed: "Could not reject. Please try again.",
         alreadyHandled: "Someone else has already handled this report.",
         guideMissing: "The guide cannot be opened here. It was deleted or belongs to another team.",
-        openBadge: "{count} open errors and suggestions"
+        openBadge: "{count} open errors and suggestions",
+        openIn: "Open in {team}",
+        openReview: "View the review request",
+        startFixFailed: "The fix was sent for review, but the report could not be linked to it. It is still open.",
+        panelTitle: "Errors and suggestions",
+        panelDescription: "Tick the reports this fix covers. They are linked to the review request when you send it.",
+        panelEmpty: "There are no open reports on this guide.",
+        stepMarker: "Error or suggestion on this step"
       }
     },
     guideCard: {

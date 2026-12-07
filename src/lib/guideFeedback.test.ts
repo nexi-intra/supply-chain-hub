@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { FEEDBACK_RECIPIENT_LABELS, feedbackErrorCode, feedbackOwnerTeamCode, feedbackRecipientLabel, groupFeedbackForQueue, isValidRejectReason, validateFeedbackInput, type FeedbackDraft, type GuideFeedback } from './guideFeedback'
+import { FEEDBACK_RECIPIENT_LABELS, feedbackErrorCode, feedbackOwnerLabel, feedbackOwnerTeamCode, feedbackRecipientLabel, fixPlan, groupFeedbackForQueue, isValidRejectReason, splitFeedbackByHub, validateFeedbackInput, type FeedbackDraft, type GuideFeedback } from './guideFeedback'
+import type { GuideReviewRequest } from './guideTypes'
 
 const step = (overrides: Partial<FeedbackDraft> = {}): FeedbackDraft => ({ wordGuide: false, feedbackType: 'wrong', stepId: 'step-1', comment: 'The button is called Save now', ...overrides })
 const word = (overrides: Partial<FeedbackDraft> = {}): FeedbackDraft => ({ wordGuide: true, feedbackType: 'unclear', quote: 'Press the red button', comment: 'Which button?', ...overrides })
@@ -110,5 +111,60 @@ describe('the queue in "Review og kladder"', () => {
     expect(isValidRejectReason('x'.repeat(501))).toBe(false)
     expect(isValidRejectReason('   ')).toBe(false)
     expect(isValidRejectReason('Bad \u202e reason')).toBe(false)
+  })
+})
+describe('"Ret guiden"', () => {
+  const report = (overrides: Partial<GuideFeedback> & Pick<GuideFeedback, 'id'>): GuideFeedback => ({
+    library: 'guides', ownerTeamCode: 'SCT', guideId: 'guide-a', guideTitle: 'Returns', stepId: 'step-1', stepNumber: '1', stepText: 'Open the return form',
+    type: 'wrong', comment: 'The form moved', reporterEmail: 'anna@example.test', reporterName: 'Anna Berg', reporterTeamCode: 'TCD',
+    createdAt: '2026-12-01T10:00:00.000Z', status: 'open', ...overrides,
+  })
+  const request = (overrides: Partial<GuideReviewRequest> & Pick<GuideReviewRequest, 'id'>): GuideReviewRequest => ({
+    guideId: 'guide-a', guideTitle: 'Returns', action: 'update', status: 'draft', submittedBy: 'bo@example.test', submittedAt: 1, updatedAt: 1,
+    proposedGuide: { id: 'guide-a', title: 'Returns' } as GuideReviewRequest['proposedGuide'], ...overrides,
+  })
+  const items = [report({ id: 'f-1' })]
+
+  it('fixPlan starts a new revision when the guide has no open review', () => {
+    expect(fixPlan('guide-a', items, [], 'bo@example.test')).toEqual({ kind: 'new' })
+    expect(fixPlan('guide-a', items, [
+      request({ id: 'done', status: 'approved' }),
+      request({ id: 'gone', status: 'withdrawn' }),
+      request({ id: 'other-guide', guideId: 'guide-b', status: 'pending' }),
+    ], 'bo@example.test')).toEqual({ kind: 'new' })
+  })
+
+  it('fixPlan continues the user\'s own draft or returned revision', () => {
+    const draft = request({ id: 'draft', status: 'draft' })
+    expect(fixPlan('guide-a', items, [draft], ' Bo@Example.test ')).toEqual({ kind: 'existing', request: draft })
+    const returned = request({ id: 'returned', status: 'changes_requested', submittedBy: 'BO@example.test' })
+    expect(fixPlan('guide-a', items, [returned], 'bo@example.test')).toEqual({ kind: 'existing', request: returned })
+  })
+
+  it('fixPlan is blocked by someone else\'s revision or one that waits for review', () => {
+    expect(fixPlan('guide-a', items, [request({ id: 'theirs', submittedBy: 'cai@example.test' })], 'bo@example.test')).toEqual({ kind: 'blocked' })
+    expect(fixPlan('guide-a', items, [request({ id: 'theirs-returned', status: 'changes_requested', submittedBy: 'cai@example.test' })], 'bo@example.test')).toEqual({ kind: 'blocked' })
+    expect(fixPlan('guide-a', items, [request({ id: 'pending', status: 'pending' })], 'bo@example.test')).toEqual({ kind: 'blocked' })
+    // Like "Rediger": a deletion has no guide to edit.
+    expect(fixPlan('guide-a', items, [request({ id: 'delete', action: 'delete', proposedGuide: undefined })], 'bo@example.test')).toEqual({ kind: 'blocked' })
+  })
+
+  it('splitFeedbackByHub keeps reports on the active hub\'s guides here and the rest for their own hub', () => {
+    const own = report({ id: 'own' })
+    const sharedHere = report({ id: 'shared-here', ownerTeamCode: '_shared', sharedWithTeamCodes: ['SCT', 'TCD'], guideId: 'guide-s' })
+    // The guide was deleted, but the report still belongs to the active team.
+    const deletedGuide = report({ id: 'deleted', guideId: 'guide-gone' })
+    const otherTeam = report({ id: 'other', ownerTeamCode: 'TCD', guideId: 'guide-t' })
+    const sharedElsewhere = report({ id: 'shared-elsewhere', ownerTeamCode: '_shared', sharedWithTeamCodes: ['TCD', 'XYZ'], guideId: 'guide-x' })
+
+    const split = splitFeedbackByHub([own, sharedHere, deletedGuide, otherTeam, sharedElsewhere], new Set(['guide-a', 'guide-s']), 'SCT')
+    expect(split.here.map(item => item.id)).toEqual(['own', 'shared-here', 'deleted'])
+    expect(split.elsewhere.map(item => item.id)).toEqual(['other', 'shared-elsewhere'])
+
+    // Until the active team is known, only the guides in the library count.
+    expect(splitFeedbackByHub([own, otherTeam, deletedGuide], new Set(['guide-a']), undefined).here.map(item => item.id)).toEqual(['own'])
+
+    expect(feedbackOwnerLabel(otherTeam)).toBe('TCD')
+    expect(feedbackOwnerLabel(sharedElsewhere)).toBe('TCD, XYZ')
   })
 })

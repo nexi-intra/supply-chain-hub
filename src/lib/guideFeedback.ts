@@ -1,6 +1,8 @@
 // Guide feedback in the renderer: the types main returns (electron/guideFeedback.cjs), the bridge on `window`
 // and the same input checks main makes, so the report form can tell what is missing before it sends.
 import type { Language } from './translations'
+import type { GuideReviewRequest } from './guideTypes'
+import { isOpenGuideReview } from './guideReview'
 
 export type FeedbackType = 'wrong' | 'unclear' | 'suggestion'
 export type FeedbackStatus = 'open' | 'in-review' | 'fixed' | 'rejected'
@@ -175,4 +177,40 @@ export function groupFeedbackForQueue<T extends GuideFeedback>(items: readonly T
   })
   // The first item is the newest open one, or the newest in-review one when the guide has no open reports.
   return groups.sort((a, b) => queueRank(a.items[0]) - queueRank(b.items[0]) || createdTime(b.items[0]) - createdTime(a.items[0]))
+}
+
+/** What "Ret guiden" does, from the guide's open review requests in the active team (`handleEditGuide` in GuideLibrary). */
+export type FixPlan = { kind: 'new' } | { kind: 'existing'; request: GuideReviewRequest } | { kind: 'blocked' }
+
+/**
+ * A guide without an open review gets a new revision. The user's own draft or returned revision is continued, and the
+ * reports are linked to it. Someone else's revision, one waiting for review, or a deletion blocks the fix.
+ * `items` are the reports the fix starts with; the plan depends only on the review requests.
+ */
+export function fixPlan(guideId: string, items: readonly GuideFeedback[], reviewRequests: readonly GuideReviewRequest[], userEmail: string): FixPlan {
+  const open = reviewRequests.find(request => request.guideId === guideId && isOpenGuideReview(request))
+  if (!open) return { kind: 'new' }
+  const own = open.submittedBy.trim().toLowerCase() === userEmail.trim().toLowerCase()
+  if (own && (open.status === 'draft' || open.status === 'changes_requested') && open.action !== 'delete' && open.proposedGuide) return { kind: 'existing', request: open }
+  return { kind: 'blocked' }
+}
+
+/**
+ * Reports the active hub can fix (`here`): the guide is in its library, or the report belongs to the active team.
+ * The rest (`elsewhere`) are fixed from the hub that owns the guide; here they can only be rejected.
+ */
+export function splitFeedbackByHub<T extends GuideFeedback>(items: readonly T[], ownGuideIds: ReadonlySet<string>, currentTeamCode: string | undefined): { here: T[]; elsewhere: T[] } {
+  const here: T[] = []
+  const elsewhere: T[] = []
+  for (const item of items) {
+    if (ownGuideIds.has(item.guideId) || (!!currentTeamCode && item.ownerTeamCode === currentTeamCode)) here.push(item)
+    else elsewhere.push(item)
+  }
+  return { here, elsewhere }
+}
+
+/** The team or teams that own a report's guide, for "Åbn i <team>". */
+export function feedbackOwnerLabel(item: Pick<GuideFeedback, 'ownerTeamCode' | 'sharedWithTeamCodes'>): string {
+  if (item.ownerTeamCode === '_shared' && item.sharedWithTeamCodes?.length) return item.sharedWithTeamCodes.join(', ')
+  return item.ownerTeamCode
 }

@@ -596,7 +596,14 @@
       "rejectFailed": "Det gick inte att avvisa. Försök igen.",
       "alreadyHandled": "Någon annan har redan hanterat ärendet.",
       "guideMissing": "Guiden kan inte öppnas här. Den har tagits bort eller hör till ett annat team.",
-      "openBadge": "{count} öppna fel och förslag"
+      "openBadge": "{count} öppna fel och förslag",
+      "openIn": "Öppna i {team}",
+      "openReview": "Visa granskningsbegäran",
+      "startFixFailed": "Rättelsen skickades till granskning, men ärendet kunde inte kopplas till den. Det är fortfarande öppet.",
+      "panelTitle": "Fel och förslag",
+      "panelDescription": "Markera de ärenden som rättelsen täcker. De kopplas till granskningsbegäran när du skickar den.",
+      "panelEmpty": "Det finns inga öppna ärenden för guiden.",
+      "stepMarker": "Fel eller förslag på det här steget"
     }
   },
   "guideCard": {

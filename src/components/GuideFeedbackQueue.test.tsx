@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { HandledGuideFeedback } from '@/lib/guideFeedback'
+import type { GuideReviewRequest } from '@/lib/guideTypes'
 
 const feed = vi.hoisted(() => ({ toHandle: [] as HandledGuideFeedback[] }))
 
@@ -21,8 +22,8 @@ const report = (overrides: Partial<HandledGuideFeedback> & Pick<HandledGuideFeed
   createdAt: new Date().toISOString(), status: 'open', notify: true, ...overrides,
 })
 
-const render = (kind: 'guides' | 'knowledge' = 'guides') =>
-  renderToStaticMarkup(<LibraryProvider kind={kind}><GuideFeedbackQueue onFixGuide={vi.fn()} /></LibraryProvider>)
+const render = (kind: 'guides' | 'knowledge' = 'guides', reviewRequests: GuideReviewRequest[] = []) =>
+  renderToStaticMarkup(<LibraryProvider kind={kind}><GuideFeedbackQueue onFixGuide={vi.fn()} ownGuideIds={new Set(['guide-a', 'guide-b'])} currentTeamCode="SCT" reviewRequests={reviewRequests} onOpenReviewRequest={vi.fn()} /></LibraryProvider>)
 
 describe('GuideFeedbackQueue', () => {
   it('is hidden when there is nothing to handle in this library', () => {
@@ -49,5 +50,25 @@ describe('GuideFeedbackQueue', () => {
     expect(html).toContain('Under rettelse')
     expect(html.match(/Ret guiden<\/button>/g)).toHaveLength(1)
     expect(html.match(/Afvis<\/button>/g)).toHaveLength(2)
+  })
+
+  it('offers "Ret guiden" only on this hub\'s guides and links a report being fixed to its review request', () => {
+    feed.toHandle = [
+      report({ id: 'here' }),
+      report({ id: 'elsewhere', ownerTeamCode: 'TCD', guideId: 'guide-t', guideTitle: 'Customs' }),
+      report({ id: 'linked', guideId: 'guide-b', guideTitle: 'Packing', status: 'in-review', reviewRequestId: 'review-1', reviewTeamCode: 'SCT' }),
+      report({ id: 'linked-elsewhere', guideId: 'guide-b', guideTitle: 'Packing', status: 'in-review', reviewRequestId: 'review-2', reviewTeamCode: 'TCD' }),
+    ]
+    const requests: GuideReviewRequest[] = [
+      { id: 'review-1', guideId: 'guide-b', guideTitle: 'Packing', action: 'update', status: 'pending', submittedBy: 'bo@example.test', submittedAt: 1, updatedAt: 1, proposedGuide: { id: 'guide-b', title: 'Packing' } as GuideReviewRequest['proposedGuide'] },
+      { id: 'review-2', guideId: 'guide-b', guideTitle: 'Packing', action: 'update', status: 'pending', submittedBy: 'bo@example.test', submittedAt: 1, updatedAt: 1, proposedGuide: { id: 'guide-b', title: 'Packing' } as GuideReviewRequest['proposedGuide'] },
+    ]
+    const html = render('guides', requests)
+    expect(html.match(/Ret guiden<\/button>/g)).toHaveLength(1)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>.*?Åbn i TCD<\/button>/)
+    expect(html.match(/Afvis<\/button>/g)).toHaveLength(4)
+    // Only the report linked to a request in the active team's list gets the link.
+    expect(html.match(/Vis review-anmodningen<\/button>/g)).toHaveLength(1)
+    expect(render('guides', []).match(/Vis review-anmodningen/g)).toBeNull()
   })
 })

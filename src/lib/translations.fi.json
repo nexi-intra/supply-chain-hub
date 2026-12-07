@@ -596,7 +596,14 @@
       "rejectFailed": "Hylkääminen epäonnistui. Yritä uudelleen.",
       "alreadyHandled": "Joku muu on jo käsitellyt tämän ilmoituksen.",
       "guideMissing": "Opasta ei voi avata tässä. Se on poistettu tai kuuluu toiselle tiimille.",
-      "openBadge": "{count} avointa virhettä ja ehdotusta"
+      "openBadge": "{count} avointa virhettä ja ehdotusta",
+      "openIn": "Avaa tiimissä {team}",
+      "openReview": "Näytä tarkistuspyyntö",
+      "startFixFailed": "Korjaus lähetettiin tarkistettavaksi, mutta ilmoitusta ei voitu liittää siihen. Se on edelleen avoin.",
+      "panelTitle": "Virheet ja ehdotukset",
+      "panelDescription": "Valitse ilmoitukset, jotka tämä korjaus kattaa. Ne liitetään tarkistuspyyntöön, kun lähetät sen.",
+      "panelEmpty": "Oppaassa ei ole avoimia ilmoituksia.",
+      "stepMarker": "Virhe tai ehdotus tähän vaiheeseen"
     }
   },
   "guideCard": {

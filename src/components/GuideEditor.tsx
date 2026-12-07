@@ -22,7 +22,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Plus, X, ArrowUp, ArrowDown, Image as ImageIcon, Timer,
-  ClockCounterClockwise, ArrowCounterClockwise, ArrowClockwise, FileDoc, FilePdf, Upload, Trash, Eye, Buildings, FloppyDisk, CircleNotch,
+  ClockCounterClockwise, ArrowCounterClockwise, ArrowClockwise, FileDoc, FilePdf, Upload, Trash, Eye, Buildings, FloppyDisk, CircleNotch, ChatCircleText,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -47,6 +47,8 @@ import { GuideStepEditor, type GuideLinkOption } from '@/components/GuideStepEdi
 import { prepareSectionHeading, prepareStepContent, type GuideRichContent } from '@/lib/guideRichText'
 import { collectGuideLinks, resolveGuideLink, type GuideLinkEntry } from '@/lib/guideLinks'
 import { GUIDE_RICH_TEXT_LABELS } from '@/lib/guideRichTextLabels'
+import type { GuideFeedback } from '@/lib/guideFeedback'
+import { GuideFeedbackPanel } from '@/components/GuideFeedbackPanel'
 
 interface GuideEditorProps {
   open: boolean
@@ -76,6 +78,8 @@ interface GuideEditorProps {
   submitLabel?: string
   titleOverride?: string
   descriptionOverride?: string
+  /** "Ret guiden": the open reports on the guide, shown beside the editor. The selected ones are fixed by this revision. */
+  feedbackPanel?: { items: GuideFeedback[]; selectedIds: string[]; onToggle(id: string): void }
 }
 
 function emptySection(): GuideSection {
@@ -207,7 +211,7 @@ function ImageDropZone({ onUploaded, compact }: { onUploaded: (fileIds: string[]
   )
 }
 
-export function GuideEditor({ open, onOpenChange, onSave, onDraftChange, editGuide, categories, onCreateCategory, importDraft, resumeDraft, userEmail, users = [], linkTargets = [], linkCatalog = linkTargets, preserveVersion = false, submitLabel, titleOverride, descriptionOverride }: GuideEditorProps) {
+export function GuideEditor({ open, onOpenChange, onSave, onDraftChange, editGuide, categories, onCreateCategory, importDraft, resumeDraft, userEmail, users = [], linkTargets = [], linkCatalog = linkTargets, preserveVersion = false, submitLabel, titleOverride, descriptionOverride, feedbackPanel }: GuideEditorProps) {
   const { t, language: appLanguage, kind } = useLibraryLanguage()
   const changeDraft = useCallback((guideId: string, draft: GuideDraft | null) => {
     if (onDraftChange) { onDraftChange(guideId, draft); return }
@@ -215,6 +219,9 @@ export function GuideEditor({ open, onOpenChange, onSave, onDraftChange, editGui
       .catch((error) => console.error('Kunne ikke gemme/slette guide-kladde:', error))
   }, [onDraftChange, kind])
   const richLabels = GUIDE_RICH_TEXT_LABELS[appLanguage]
+  const feedbackLabels = t.guideLibrary.feedbackQueue
+  // Steps the ticked reports in the "Ret guiden" panel point at, marked beside the step number.
+  const flaggedStepIds = new Set((feedbackPanel?.items || []).flatMap(item => item.stepId && feedbackPanel?.selectedIds.includes(item.id) ? [item.stepId] : []))
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState<string>(categories[0] || 'General')
   const [tags, setTags] = useState('')
@@ -909,6 +916,7 @@ export function GuideEditor({ open, onOpenChange, onSave, onDraftChange, editGui
           </div>
         )}
 
+        <div className={cn('flex flex-1 min-h-0 min-w-0 flex-col', feedbackPanel && 'lg:flex-row')}>
         <ScrollArea className="flex-1 min-h-0 min-w-0 w-full [&_[data-radix-scroll-area-viewport]>div]:!block">
           <div className="min-w-0 max-w-full px-4 sm:px-6 py-5 space-y-6">
             {showHistory && (
@@ -1107,7 +1115,10 @@ export function GuideEditor({ open, onOpenChange, onSave, onDraftChange, editGui
                     {section.steps.map((step, stIndex) => (
                       <div key={step.id} className="space-y-2">
                         <div className="flex items-start gap-2">
-                          <Badge variant="secondary" className="font-mono mt-7 shrink-0">{sIndex + 1}.{stIndex + 1}</Badge>
+                          <Badge variant="secondary" className={cn('font-mono mt-7 shrink-0', flaggedStepIds.has(step.id) && 'gap-1 bg-amber-500/20 text-amber-900 ring-1 ring-amber-500/50 dark:text-amber-100')} title={flaggedStepIds.has(step.id) ? feedbackLabels.stepMarker : undefined}>
+                            {flaggedStepIds.has(step.id) && <><ChatCircleText size={12} weight="bold" aria-hidden="true" /><span className="sr-only">{feedbackLabels.stepMarker}: </span></>}
+                            {sIndex + 1}.{stIndex + 1}
+                          </Badge>
                           <div className="flex-1 min-w-0">
                             <GuideStepEditor
                               step={step}
@@ -1307,6 +1318,8 @@ export function GuideEditor({ open, onOpenChange, onSave, onDraftChange, editGui
             )}
           </div>
         </ScrollArea>
+        {feedbackPanel && <GuideFeedbackPanel items={feedbackPanel.items} selectedIds={feedbackPanel.selectedIds} onToggle={feedbackPanel.onToggle} />}
+        </div>
 
         <DialogFooter className="px-6 py-4 border-t flex-shrink-0">
           {linkWarnings.length > 0 && <p role="status" className="mr-auto text-xs text-amber-700 dark:text-amber-300">{richLabels.linkWarnings}: {linkWarnings.length}</p>}

@@ -40,7 +40,7 @@ import type { LibraryKind } from '@/lib/libraryConfig'
 import type { RegisteredTeam } from '@/lib/electronRegistryBridge'
 import { getUserRole, type UserRole } from '@/lib/userRoles'
 import { canReviewGuideRequest, hasGuideReviewConflict, isGuideReviewAlreadyApplied, isOpenGuideReview } from '@/lib/guideReview'
-import { FEEDBACK_RECIPIENT_LABELS, feedbackOwnerTeamCode, feedbackRecipientLabel } from '@/lib/guideFeedback'
+import { FEEDBACK_RECIPIENT_LABELS, feedbackOwnerTeamCode, feedbackRecipientLabel, fixPlan, splitFeedbackByHub, type GuideFeedback } from '@/lib/guideFeedback'
 import { removeFromKvArray, upsertInKvArray } from '@/lib/kvArrays'
 import { fileStorage } from '@/lib/fileStorage'
 
@@ -143,8 +143,6 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   // A proposal or archived version opened from "Review og kladder" is not the published guide, so it cannot be reported.
   const [viewIsReviewPreview, setViewIsReviewPreview] = useState(false)
   const { access, feedback } = useHubNotifications()
-  // Open reports in this library the user may handle; shown as a badge on "Review og kladder".
-  const openFeedbackCount = feedback.toHandle.filter(item => item.library === kind && item.status === 'open').length
   const [otherTeamGuides, setOtherTeamGuides] = useState<Guide[]>([])
   // True once the team list has been read (or failed), so "Fra andre teams" knows whether to wait for it.
   const [teamsLoaded, setTeamsLoaded] = useState(() => !window.electronRegistry)
@@ -206,6 +204,12 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   }, [])
 
   const myGuides = useMemo(() => ownLibraryGuides(guides, sharedGuides, currentTeamCode), [guides, sharedGuides, currentTeamCode])
+  const myGuideIds = useMemo(() => new Set(myGuides.map((guide) => guide.id)), [myGuides])
+  // Open reports in this library the user may fix in this hub; shown as a badge on "Review og kladder".
+  const openFeedbackCount = splitFeedbackByHub(feedback.toHandle.filter(item => item.library === kind && item.status === 'open'), myGuideIds, currentTeamCode).here.length
+  // "Ret guiden": the guide being fixed and the reports the revision covers, shown beside the editor.
+  const [feedbackFix, setFeedbackFix] = useState<{ guideId: string; selectedIds: string[] } | null>(null)
+  const feedbackFixItems = feedbackFix ? feedback.toHandle.filter(item => item.library === kind && item.guideId === feedbackFix.guideId && item.status === 'open') : []
 
   const foreignLinkTargets = useMemo<GuideLinkEntry[]>(() => foreignGuides.map(entry => ({
     guide: entry.guide, scope: 'team', teamCode: entry.teamCode, fileLoader: foreignFileLoader(entry.teamCode),
@@ -510,21 +514,64 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     setEditingReviewRequest(null)
     setEditingAsReviewer(false)
     setImportDraft(null)
+    setFeedbackFix(null)
   }
 
   // Gemmer review-anmodningen i baggrunden. Kladden skjules med det samme og slettes foerst, naar
   // anmodningen er gemt; fejler gemningen, gemmes arbejdet i stedet som kladde, saa intet gaar tabt.
-  const submitReviewInBackground = (request: GuideReviewRequest, draft: GuideDraft) => {
+  // Returnerer om anmodningen blev gemt.
+  const submitReviewInBackground = (request: GuideReviewRequest, draft: GuideDraft): Promise<boolean> => {
     draftWriteSequence.current.set(draft.guideId, (draftWriteSequence.current.get(draft.guideId) || 0) + 1)
     setDraftOverrides((current) => ({ ...current, [draft.guideId]: null }))
-    void saveInBackground(updateReviewRequest(request), {
+    const saved = saveInBackground(updateReviewRequest(request), {
       failure: lt(language === 'da' ? 'Guiden blev ikke gemt på det fælles drev — dit arbejde er bevaret som kladde' : language === 'fi' ? 'Opasta ei tallennettu yhteiselle asemalle — työsi säilytettiin luonnoksena' : language === 'sv' ? 'Guiden sparades inte på den gemensamma enheten — ditt arbete har sparats som utkast' : 'The guide was not saved to the shared drive — your work was kept as a draft'),
-    }).then((saved) => { void changeDraftInBackground(draft.guideId, saved ? null : draft) })
+    })
+    void saved.then((ok) => { void changeDraftInBackground(draft.guideId, ok ? null : draft) })
+    return saved
+  }
+
+  /**
+   * Links the reports to the review request once it is on the shared drive: main reads the request from there, so
+   * `start-fix` sent before the write would fail. A report that cannot be linked simply stays open.
+   */
+  const startFeedbackFix = async (feedbackIds: string[], reviewRequestId: string, reviewTeamCode: string | undefined) => {
+    let failed = false
+    for (const feedbackId of feedbackIds) {
+      try {
+        if (!reviewTeamCode) throw new Error('The active team is not known')
+        await feedback.command({ type: 'start-fix', feedbackId, reviewRequestId, reviewTeamCode })
+      } catch (error) {
+        failed = true
+        console.error('Could not link the guide feedback to the review request:', feedbackId, error)
+      }
+    }
+    if (failed) toast.info(t.guideLibrary.feedbackQueue.startFixFailed)
+  }
+
+  /** Sends the fix to review with the ticked reports, and links them once the request is saved. */
+  const submitFixInBackground = (request: GuideReviewRequest, draft: GuideDraft, feedbackIds: string[]) => {
+    const reviewTeamCode = currentTeamCode
+    void submitReviewInBackground(request, draft).then((saved) => {
+      if (saved && feedbackIds.length > 0) void startFeedbackFix(feedbackIds, request.id, reviewTeamCode)
+    })
+  }
+
+  /** `mark-fixed` for each report an approved request fixed. Errors are only logged: main closes them when it reconciles. */
+  const markFeedbackFixed = async (request: GuideReviewRequest) => {
+    for (const feedbackId of request.feedbackIds || []) {
+      try {
+        await feedback.command({ type: 'mark-fixed', feedbackId })
+      } catch (error) {
+        console.error('Could not mark the guide feedback as fixed:', feedbackId, error)
+      }
+    }
   }
 
   const handleSaveGuide = async (guide: Guide, changeNote: string | undefined, draft: GuideDraft): Promise<boolean> => {
     const now = Date.now()
     const displayName = usersByEmail?.[userEmail]?.fullName || userEmail
+    // The ticked reports in the "Ret guiden" panel that are still open.
+    const fixedFeedbackIds = feedbackFix ? feedbackFix.selectedIds.filter((id) => feedbackFixItems.some((item) => item.id === id)) : []
 
     if (editingReviewRequest) {
       // Rebase ved gen-indsendelse af en opdatering: sammenligningsgrundlaget
@@ -562,8 +609,9 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
         reviewerEditedAt: editingAsReviewer ? now : editingReviewRequest.reviewerEditedAt,
         reviewedBy: undefined,
         reviewedAt: undefined,
+        ...(fixedFeedbackIds.length > 0 ? { feedbackIds: [...new Set([...(editingReviewRequest.feedbackIds || []), ...fixedFeedbackIds])] } : {}),
       }
-      submitReviewInBackground(updated, draft)
+      submitFixInBackground(updated, draft, fixedFeedbackIds)
       toast.success(editingAsReviewer
         ? (language === 'da' ? 'Reviewerens rettelser er gemt i forslaget' : language === 'fi' ? 'Tarkistajan muutokset tallennettiin ehdotukseen' : language === 'sv' ? 'Granskarens ändringar sparades i förslaget' : 'Reviewer changes saved to the proposal')
         : lt(language === 'da' ? 'Guiden er sendt til review igen' : language === 'fi' ? 'Opas lähetettiin uudelleen tarkistettavaksi' : language === 'sv' ? 'Guiden skickades till granskning igen' : 'Guide resubmitted for review'))
@@ -600,8 +648,9 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
       submittedAt: now,
       updatedAt: now,
       changeNote,
+      ...(fixedFeedbackIds.length > 0 ? { feedbackIds: fixedFeedbackIds } : {}),
     }
-    submitReviewInBackground(request, draft)
+    submitFixInBackground(request, draft, fixedFeedbackIds)
     toast.success(lt(language === 'da' ? 'Guiden er sendt til review' : language === 'fi' ? 'Opas lähetettiin tarkistettavaksi' : language === 'sv' ? 'Guiden skickades till granskning' : 'Guide submitted for review'))
     closeGuideEditor()
     setWorkflowView('workflow')
@@ -627,22 +676,42 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     setDialogOpen(true)
   }
 
-  // "Ret guiden" from the feedback queue, for now: opens the guide in the editor. Opgave 7 replaces it with the fix flow.
-  const handleFixGuideFromFeedback = (guideId: string) => {
+  // "Ret guiden" from the feedback queue: a new revision, the user's own open revision, or blocked like "Rediger".
+  const handleFixGuideFromFeedback = (guideId: string, items: GuideFeedback[]) => {
     const guide = myGuides.find((g) => g.id === guideId)
     if (!guide) {
       toast.error(t.guideLibrary.feedbackQueue.guideMissing)
       return
     }
-    handleEditGuide(guide)
+    const plan = fixPlan(guideId, items, reviewRequests || [], userEmail)
+    if (plan.kind === 'blocked') {
+      toast.info(openRequestExistsMessage())
+      return
+    }
+    setFeedbackFix({ guideId, selectedIds: items.filter((item) => item.status === 'open').map((item) => item.id) })
+    if (plan.kind === 'existing') {
+      handleEditReviewRequest(plan.request, false)
+      return
+    }
+    setEditingReviewRequest(null)
+    setEditingAsReviewer(false)
+    setEditGuide(guide)
+    setDialogOpen(true)
   }
+
+  const openRequestExistsMessage = () => lt(language === 'da' ? 'Der findes allerede en åben anmodning for denne guide' : language === 'fi' ? 'Tälle oppaalle on jo avoin pyyntö' : language === 'sv' ? 'Det finns redan en öppen begäran för den här guiden' : 'An open request already exists for this guide')
+
+  const toggleFeedbackFix = (feedbackId: string) => setFeedbackFix((current) => current && {
+    ...current,
+    selectedIds: current.selectedIds.includes(feedbackId) ? current.selectedIds.filter((id) => id !== feedbackId) : [...current.selectedIds, feedbackId],
+  })
 
   const handleDeleteGuide = (id: string) => {
     const guide = myGuides.find((g) => g.id === id)
     if (!guide) return
     const existingRequest = (reviewRequests || []).find((request) => request.guideId === id && isOpenGuideReview(request))
     if (existingRequest) {
-      toast.info(lt(language === 'da' ? 'Der findes allerede en åben anmodning for denne guide' : language === 'fi' ? 'Tälle oppaalle on jo avoin pyyntö' : language === 'sv' ? 'Det finns redan en öppen begäran för den här guiden' : 'An open request already exists for this guide'))
+      toast.info(openRequestExistsMessage())
       return
     }
     const now = Date.now()
@@ -838,6 +907,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   const closeApprovedReview = async (request: GuideReviewRequest): Promise<void> => {
     try {
       await updateReviewRequest({ ...request, status: 'approved', reviewedBy: userEmail, reviewedAt: Date.now(), updatedAt: Date.now() })
+      void markFeedbackFixed(request)
     } catch (error) {
       console.error('Godkendelsen slog igennem, men anmodningen kunne ikke lukkes:', error)
       toast.error(lt(language === 'da' ? 'Guiden er godkendt, men anmodningen kunne ikke markeres som afsluttet. Tryk Godkend igen for at afslutte den.' : language === 'fi' ? 'Opas hyväksyttiin, mutta pyyntöä ei voitu merkitä valmiiksi. Paina Hyväksy uudelleen.' : language === 'sv' ? 'Guiden godkändes, men begäran kunde inte markeras som slutförd. Tryck på Godkänn igen för att slutföra den.' : 'The guide was approved, but the request could not be marked as completed. Press Approve again to finish it.'))
@@ -1400,7 +1470,16 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
 
         {workflowView === 'workflow' ? (
           <>
-            <GuideFeedbackQueue onFixGuide={handleFixGuideFromFeedback} />
+            <GuideFeedbackQueue
+              onFixGuide={handleFixGuideFromFeedback}
+              ownGuideIds={myGuideIds}
+              currentTeamCode={currentTeamCode}
+              reviewRequests={reviewRequests || []}
+              onOpenReviewRequest={(request) => {
+                const shown = request.proposedGuide || request.baseGuide
+                if (shown) handleViewGuide(shown, true)
+              }}
+            />
             <GuideReviewDashboard
               key={isGuideReviewer ? 'reviewer-workflow' : 'user-workflow'}
               requests={reviewRequests || []}
@@ -1516,6 +1595,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
             setResumeDraft(null)
             setEditingReviewRequest(null)
             setEditingAsReviewer(false)
+            setFeedbackFix(null)
           }
         }}
         onSave={handleSaveGuide}
@@ -1541,6 +1621,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
         submitLabel={editingReviewRequest
           ? (editingAsReviewer ? (language === 'da' ? 'Gem reviewerrettelser' : language === 'fi' ? 'Tallenna tarkistajan muutokset' : language === 'sv' ? 'Spara granskarens ändringar' : 'Save reviewer changes') : (language === 'da' ? 'Indsend igen' : language === 'fi' ? 'Lähetä uudelleen' : language === 'sv' ? 'Skicka in igen' : 'Resubmit'))
           : (language === 'da' ? 'Send til review' : language === 'fi' ? 'Lähetä tarkistettavaksi' : language === 'sv' ? 'Skicka till granskning' : 'Submit for review')}
+        feedbackPanel={feedbackFix ? { items: feedbackFixItems, selectedIds: feedbackFix.selectedIds, onToggle: toggleFeedbackFix } : undefined}
       />
 
       {guideViewer}
