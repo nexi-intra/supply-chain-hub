@@ -85,7 +85,8 @@ const { eraseUserData } = require('./userErasure.cjs')
 const { eraseSharedUserData } = require('./sharedErasure.cjs')
 const { createTeamReader, registeredTeamDir, registeredWarehouseTeamDir } = require('./teamReadPolicy.cjs')
 const { isSameTeamTarget } = require('./teamSwitch.cjs')
-const { PLATFORM_SHARED_KV_KEYS } = require('./libraryKeys.cjs')
+const { PLATFORM_SHARED_KV_KEYS, LIBRARIES } = require('./libraryKeys.cjs')
+const { countWaitingAccessRequests } = require('./guideGrants.cjs')
 const { createTrustedWindow } = require('./trustedWindow.cjs')
 const { withFileLockAsync } = require('./fileLock.cjs')
 const { exportBackup } = require('./backupPolicy.cjs')
@@ -1430,7 +1431,7 @@ app.whenReady().then(() => {
     return result
   })
   // The hubs the signed-in person may open, with what is waiting for them as manager in each.
-  // Counted like the bell: vacation requests already seen or dismissed by this person are not waiting.
+  // Counted like the bell: vacation requests seen or dismissed and access requests dismissed by this person are not waiting.
   ipcMain.handle('registry:list-my-hubs', async (event) => {
     const actor = await authService.currentAsync(event.sender.id)
     const teams = registry.listTeams(platformRoot)
@@ -1445,10 +1446,11 @@ app.whenReady().then(() => {
       let pending = 0
       if (manager) {
         const store = teamStore(team)
-        const [users, vacations, seen] = await Promise.all([teamUsers(team), store.getAsync('vacation-entries'), store.getAsync(`seen-vacation-requests-${actor.email}`)])
+        const [users, vacations, seen, guideRequests, knowledgeRequests] = await Promise.all([teamUsers(team), store.getAsync('vacation-entries'), store.getAsync(`seen-vacation-requests-${actor.email}`), store.getAsync(LIBRARIES.guides.requests), store.getAsync(LIBRARIES.knowledge.requests)])
         const seenIds = new Set(Array.isArray(seen) ? seen : [])
         const waitingVacations = Array.isArray(vacations) ? vacations.filter(entry => entry?.status === 'pending' && !seenIds.has(entry.id) && !dismissedIds.has(`vacation-${entry.id}`)).length : 0
-        pending = Object.values(users || {}).filter(user => user?.status === 'pending').length + waitingVacations
+        const waitingAccess = countWaitingAccessRequests(guideRequests, dismissedIds, 'guides') + countWaitingAccessRequests(knowledgeRequests, dismissedIds, 'knowledge')
+        pending = Object.values(users || {}).filter(user => user?.status === 'pending').length + waitingVacations + waitingAccess
       }
       return { ...team, home, manager, pending, active: team.folderName === currentTeamFolder }
     }))

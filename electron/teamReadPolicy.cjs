@@ -1,13 +1,12 @@
 const path = require('node:path')
 const crypto = require('node:crypto')
-const { guideAccessIds } = require('./guideGrants.cjs')
+const { guideAccessIds, trackOf } = require('./guideGrants.cjs')
 const { LIBRARIES, KINDS, libraryForItemsKey, libraryForRequestsKey } = require('./libraryKeys.cjs')
 const normalize = value => String(value || '').trim().toLowerCase()
 function fail(code = 'AUTH_FORBIDDEN') { const error = new Error(code); error.code = code; throw error }
 // What a user may see of another team's access requests: own rows plus every team row of the home team.
 const visibleRequests = (rows, actor) => (rows || []).filter(row => row.requestingTeamCode === actor.home.folderName && (row.scope === 'team' || normalize(row.requestingUserEmail) === actor.email))
-// Personal track = own e-mail with scope undefined/'user'; team track = scope 'team' for the whole home team.
-const sameTrack = (row, actor, guideId, scope) => row.guideId === guideId && row.requestingTeamCode === actor.home.folderName && (scope === 'team' ? row.scope === 'team' : (row.scope === undefined || row.scope === 'user') && normalize(row.requestingUserEmail) === actor.email)
+const sameTrack = (row, actor, guideId, scope) => row.guideId === guideId && row.requestingTeamCode === actor.home.folderName && trackOf(row, actor.email) === scope
 const OVERVIEW_KEYS = new Set(['users', 'vacation-entries', 'sick-leave-entries', 'home-office-patterns', 'home-office-exceptions'])
 const LEADERBOARDS = new Set(['brickbreak-global-leaderboard', 'brickbreak-v2-global-leaderboard', 'chicken-invaders-global-leaderboard', 'endless-dodger-global-leaderboard', 'neon-snake-global-leaderboard', 'nexi-flyer-global-leaderboard', 'parcel-pilot-global-leaderboard', 'cargo-stack-global-leaderboard', 'route-runner-global-leaderboard', 'tetris-global-leaderboard'])
 // Kun version/platform/tidsstempel pr. e-mail - ingen personfoelsomme data -

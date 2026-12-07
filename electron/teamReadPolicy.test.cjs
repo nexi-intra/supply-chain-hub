@@ -197,6 +197,12 @@ test('no new request when the same track already has access', t => {
   assert.equal(rows.length, 2); assert.equal(rows[1].scope, 'team'); assert.equal(rows[1].status, 'pending')
   assert.equal(f.other.get('guide-access-requests', { skipCache: true }).length, 2)
 })
+test('an approval followed by a newer rejection on the same track allows a new request', t => {
+  const f = fixture(t), rejected = { ...f.request, id: 'r2', status: 'rejected', requestedAt: '2026-09-02T00:00:00Z' }
+  f.other.set('guide-access-requests', [f.request, rejected])
+  const rows = f.reader.submitRequest(f.actor, 'B', { guideId: 'g1' })
+  assert.equal(rows.length, 3); assert.equal(rows[2].status, 'pending'); assert.equal(rows[2].scope, 'user')
+})
 test('an active team grant blocks a new team request from any member, so the approval is not cancelled', async t => {
   const f = fixture(t), teamGrant = { ...f.request, id: 'team', scope: 'team', requestingUserEmail: 'other@example.test' }
   f.other.set('guide-access-requests', [teamGrant])

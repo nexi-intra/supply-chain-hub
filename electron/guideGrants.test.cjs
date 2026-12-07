@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { guideAccessIds, isActiveGrant, countWaitingAccessRequests } = require('./guideGrants.cjs')
+const { guideAccessIds, isActiveGrant, countWaitingAccessRequests, trackOf } = require('./guideGrants.cjs')
 const now = Date.parse('2026-09-15T00:00:00Z')
 const grant = { guideId: 'g', requestingUserEmail: 'user@example.test', requestingTeamCode: 'A', status: 'approved', requestedAt: '2026-09-01T00:00:00Z', expiresAt: '2026-09-16T00:00:00Z' }
 const read = rows => [...guideAccessIds(rows, 'USER@example.test', 'A', now)]
@@ -48,6 +48,13 @@ test('a revoked row ends access on its own track only', () => {
 })
 test('an approval without expiresAt is permanent', () => {
   assert.deepEqual([...guideAccessIds([{ ...grant, expiresAt: undefined }], 'user@example.test', 'A', Date.parse('2030-01-01T00:00:00Z'))], ['g'])
+})
+test('trackOf puts own personal rows on the user track and team rows on the team track', () => {
+  assert.equal(trackOf(grant, 'USER@example.test'), 'user')
+  assert.equal(trackOf({ ...grant, scope: 'user' }, 'user@example.test'), 'user')
+  assert.equal(trackOf(teamApproved, 'user@example.test'), 'team')
+  assert.equal(trackOf({ ...grant, scope: 'admin' }, 'user@example.test'), null)
+  assert.equal(trackOf(grant, 'other@example.test'), null)
 })
 test('countWaitingAccessRequests skips dismissed and decided rows', () => {
   const rows = [{ ...grant, id: 'r1', status: 'pending' }, { ...grant, id: 'r2', status: 'pending' }, { ...grant, id: 'r3' }]
