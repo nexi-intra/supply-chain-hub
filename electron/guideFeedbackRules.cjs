@@ -11,6 +11,7 @@ const list = value => Array.isArray(value) ? value : []
 const normalize = value => String(value || '').trim().toLowerCase()
 const same = (a, b) => normalize(a) === normalize(b)
 const strings = value => [...new Set(list(value).filter(entry => typeof entry === 'string'))]
+const looksLikeEmail = value => typeof value === 'string' && value.length <= 320 && value.includes('@') && !/[\x00-\x1f\x7f-\x9f]/.test(value)
 
 /** A team's `users` entry for an e-mail; the key is the e-mail in older data. */
 function findUser(users, email) {
@@ -41,9 +42,14 @@ function canHandle(person, facts) {
   return person.creator || (Boolean(facts.responsibleEmail) && same(facts.responsibleEmail, person.email)) || leadsAny(person, facts)
 }
 
-/** The responsible person when they are still a user in the team; otherwise the team's Guide Admins and managers. */
+/**
+ * The responsible person when they are still a user in the team; otherwise the team's Guide Admins and managers.
+ * Creator rights do not count here: the creator is notified only as a real Guide Admin or manager
+ * (`roleManager` from the home team's `users`, `memberTeamCodes` from the hubs the auth actor lists).
+ */
 function notifies(person, facts, responsibleActive) {
-  return responsibleActive ? same(facts.responsibleEmail, person.email) : leadsAny(person, facts)
+  if (responsibleActive) return same(facts.responsibleEmail, person.email)
+  return leadsAny({ ...person, creator: false, homeManager: person.roleManager, teamCodes: person.memberTeamCodes }, facts)
 }
 
 /** `canReviewGuideRequest` in src/lib/guideReview.ts: Guide Admins and managers review; a Guide Admin may not approve their own request. */
@@ -62,7 +68,7 @@ function reconcile(item, request, at) {
     return { ...rest, status: 'open' }
   }
   if (request.status !== 'approved') return null
-  const reviewer = typeof request.reviewedBy === 'string' && request.reviewedBy.length <= 200 ? normalize(request.reviewedBy) : ''
+  const reviewer = looksLikeEmail(request.reviewedBy) ? normalize(request.reviewedBy) : ''
   return { ...item, status: 'fixed', resolvedAt: at, ...(reviewer ? { resolvedBy: reviewer } : {}) }
 }
 

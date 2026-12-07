@@ -30,6 +30,8 @@ const UNSAFE_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\u202a-\u20
 // The code is repeated in the message: only the message survives the trip to the renderer.
 function fail(code, message = code) { const error = new Error(message === code ? code : `${code}: ${message}`); error.code = code; throw error }
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
+const available = (read, message) => Promise.resolve().then(read).catch(() => fail('FEEDBACK_UNAVAILABLE', message))
+const unavailable = error => error?.code === 'FEEDBACK_UNAVAILABLE'
 function text(value, label, limit = TEXT_LIMIT) {
   if (value === undefined || value === null) return ''
   if (typeof value !== 'string' || UNSAFE_TEXT.test(value)) fail('FEEDBACK_INVALID', `Invalid ${label}`)
@@ -112,7 +114,7 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
   function reader(registered) {
     const cache = new Map()
     const load = (id, read) => {
-      if (!cache.has(id)) cache.set(id, Promise.resolve().then(read).catch(() => fail('FEEDBACK_UNAVAILABLE', 'The guide data could not be read')))
+      if (!cache.has(id)) cache.set(id, available(read, 'The guide data could not be read'))
       return cache.get(id)
     }
     return {
@@ -125,13 +127,17 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     if (!plain(actor) || typeof actor.email !== 'string' || !actor.email.trim() || !plain(actor.home) || typeof actor.home.folderName !== 'string' || !actor.home.folderName || !Array.isArray(actor.teams)) {
       fail('AUTH_REQUIRED', 'An authenticated employee is required')
     }
-    const registered = list(await listTeams()).map(team => team?.folderName).filter(code => typeof code === 'string')
+    const registered = list(await available(listTeams, 'The team list could not be read')).map(team => team?.folderName).filter(code => typeof code === 'string')
     const creator = actor.homeRole === 'creator'
     // The creator can open every hub; everyone else reads the hubs the auth actor lists.
-    const teamCodes = creator ? registered : actor.teams.map(team => team?.folderName).filter(code => registered.includes(code))
+    const memberTeamCodes = actor.teams.map(team => team?.folderName).filter(code => registered.includes(code))
+    const teamCodes = creator ? registered : memberTeamCodes
     const email = normalize(actor.email), homeTeamCode = actor.home.folderName, read = reader(registered)
     const homeUsers = await read.team(homeTeamCode, 'users')
-    return { email, homeTeamCode, teamCodes, registered, creator, homeUsers, homeManager: isHomeManager(actor.homeRole, homeUsers, email), read }
+    return {
+      email, homeTeamCode, teamCodes, memberTeamCodes, registered, creator, homeUsers, read,
+      homeManager: isHomeManager(actor.homeRole, homeUsers, email), roleManager: isHomeManager(undefined, homeUsers, email),
+    }
   }
 
   function stamp() {
@@ -224,7 +230,9 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     if (!FROM[cmd.type].includes(item.status)) fail('FEEDBACK_STATE', `A report that is ${item.status} cannot change this way`)
     let next
     if (cmd.type === 'start-fix') {
-      const request = ctx.registered.includes(cmd.reviewTeamCode) ? findRequest(await reviewRequests(ctx, item.library, cmd.reviewTeamCode), cmd.reviewRequestId) : null
+      // The request must live in a team the report belongs to, or in the actor's own home team.
+      const teams = [...(await handling(ctx, item)).teams, ctx.homeTeamCode]
+      const request = teams.includes(cmd.reviewTeamCode) && ctx.registered.includes(cmd.reviewTeamCode) ? findRequest(await reviewRequests(ctx, item.library, cmd.reviewTeamCode), cmd.reviewRequestId) : null
       if (!request || request.guideId !== item.guideId) fail('FEEDBACK_INVALID', 'The review request does not exist for this guide')
       next = { ...item, status: 'in-review', reviewRequestId: cmd.reviewRequestId, reviewTeamCode: cmd.reviewTeamCode }
     } else if (cmd.type === 'reject') {
@@ -261,7 +269,7 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     const store = await getStore()
     let prepared
     for (let attempt = 0; ; attempt++) {
-      const actual = await store.getAsync(KEY, { skipCache: true })
+      const actual = await available(() => store.getAsync(KEY, { skipCache: true }), 'The guide feedback could not be read')
       const data = structuredClone(readData(actual))
       const known = data.operations.find(operation => operation.id === cmd.operationId)
       if (known) {
@@ -278,15 +286,24 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     }
   }
 
-  /** Brings reports in review in line with their review request (approved, still open, or gone). Returns true when something changed. */
+  /**
+   * Brings reports in review in line with their review request (approved, still open, or gone). Returns true when something changed.
+   * Only a request list that was read and lacks the request counts as a deleted request. A review team that is not
+   * registered (the platform folder may be briefly missing) or cannot be read leaves the report as it is.
+   */
   async function reconcileAll(ctx, data, at) {
     let changed = false
     for (let index = 0; index < data.items.length; index++) {
       const item = data.items[index]
-      if (item.status !== 'in-review' || !KINDS.includes(item.library) || typeof item.reviewTeamCode !== 'string') continue
-      const requests = await reviewRequests(ctx, item.library, item.reviewTeamCode)
-      // An unreadable request list is not the same as a deleted request: leave the report as it is.
-      if (requests !== undefined && !Array.isArray(requests)) continue
+      if (item.status !== 'in-review' || !KINDS.includes(item.library) || typeof item.reviewTeamCode !== 'string' || !ctx.registered.includes(item.reviewTeamCode)) continue
+      let requests
+      try {
+        requests = await reviewRequests(ctx, item.library, item.reviewTeamCode)
+      } catch (error) {
+        if (unavailable(error)) continue
+        throw error
+      }
+      if (!Array.isArray(requests)) continue
       const next = reconcile(item, findRequest(requests, item.reviewRequestId), at)
       if (next) { data.items[index] = next; changed = true }
     }
@@ -298,7 +315,7 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     const store = await getStore()
     let data
     for (let attempt = 0; ; attempt++) {
-      const actual = await store.getAsync(KEY, { skipCache: true })
+      const actual = await available(() => store.getAsync(KEY, { skipCache: true }), 'The guide feedback could not be read')
       data = structuredClone(readData(actual))
       const at = stamp()
       // A snapshot that keeps losing the race still shows the reconciled view; the next one saves it.
@@ -307,8 +324,13 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     const toHandle = []
     for (const item of data.items) {
       if (!OPEN.includes(item.status) || !KINDS.includes(item.library)) continue
-      const facts = await handling(ctx, item)
-      if (canHandle(ctx, facts)) toHandle.push({ ...publicItem(item), notify: notifies(ctx, facts, await responsibleActive(ctx, facts)) })
+      // A report whose team cannot be read is left out; the other reports and `mine` still show.
+      try {
+        const facts = await handling(ctx, item)
+        if (canHandle(ctx, facts)) toHandle.push({ ...publicItem(item), notify: notifies(ctx, facts, await responsibleActive(ctx, facts)) })
+      } catch (error) {
+        if (!unavailable(error)) throw error
+      }
     }
     const closedSince = now() - MINE_CLOSED_DAYS * DAY
     const mine = data.items.filter(item => same(item.reporterEmail, ctx.email) && (OPEN.includes(item.status) || Date.parse(item.resolvedAt) >= closedSince))
