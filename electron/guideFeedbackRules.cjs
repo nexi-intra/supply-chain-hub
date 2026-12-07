@@ -37,9 +37,12 @@ function handlerTeams(item, guide) {
   return strings(guide ? guide.sharedWithTeamCodes : item.sharedWithTeamCodes)
 }
 
-/** `facts`: { responsibleEmail, teams, admins: { [teamCode]: string[] } }. */
+/**
+ * `facts`: { responsibleEmail, responsibleActive, teams, admins: { [teamCode]: string[] } }. The responsible person
+ * handles only while they are still a user in a handling team (`responsibleActive`), the same check as for `notifies`.
+ */
 function canHandle(person, facts) {
-  return person.creator || (Boolean(facts.responsibleEmail) && same(facts.responsibleEmail, person.email)) || leadsAny(person, facts)
+  return person.creator || (facts.responsibleActive === true && Boolean(facts.responsibleEmail) && same(facts.responsibleEmail, person.email)) || leadsAny(person, facts)
 }
 
 /**
@@ -47,8 +50,8 @@ function canHandle(person, facts) {
  * Creator rights do not count here: the creator is notified only as a real Guide Admin or manager
  * (`roleManager` from the home team's `users`, `memberTeamCodes` from the hubs the auth actor lists).
  */
-function notifies(person, facts, responsibleActive) {
-  if (responsibleActive) return same(facts.responsibleEmail, person.email)
+function notifies(person, facts) {
+  if (facts.responsibleActive) return same(facts.responsibleEmail, person.email)
   return leadsAny({ ...person, creator: false, homeManager: person.roleManager, teamCodes: person.memberTeamCodes }, facts)
 }
 
@@ -69,7 +72,15 @@ function reconcile(item, request, at) {
   }
   if (request.status !== 'approved') return null
   const reviewer = looksLikeEmail(request.reviewedBy) ? normalize(request.reviewedBy) : ''
-  return { ...item, status: 'fixed', resolvedAt: at, ...(reviewer ? { resolvedBy: reviewer } : {}) }
+  return { ...item, status: 'fixed', resolvedAt: timestamp(request.reviewedAt) || at, ...(reviewer ? { resolvedBy: reviewer } : {}) }
+}
+
+/** An ISO string for a valid timestamp (milliseconds, as `GuideReviewRequest.reviewedAt`, or a date string); otherwise ''. */
+function timestamp(value) {
+  const ms = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Date.parse(value) : NaN
+  if (!Number.isFinite(ms) || ms <= 0) return ''
+  const date = new Date(ms)
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString()
 }
 
 /** Drops closed reports decided more than 180 days ago. */
@@ -78,4 +89,4 @@ function prune(items, nowMs) {
   return items.filter(item => OPEN.includes(item.status) || !(Date.parse(item.resolvedAt) < cutoff))
 }
 
-module.exports = { SHARED_OWNER, OPEN, DAY, FROM, list, normalize, same, strings, findUser, isHomeManager, handlerTeams, canHandle, notifies, canApprove, reconcile, prune }
+module.exports = { SHARED_OWNER, OPEN, DAY, FROM, list, normalize, same, strings, looksLikeEmail, findUser, isHomeManager, handlerTeams, canHandle, notifies, canApprove, reconcile, prune }

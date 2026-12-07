@@ -243,6 +243,23 @@ test('reconciliation copies reviewedBy into resolvedBy only when it looks like a
   ])
 })
 
+test('reconciliation to fixed takes resolvedAt from a valid reviewedAt, otherwise now', async t => {
+  const f = fixture(t)
+  const approvedAt = Date.parse('2026-12-05T09:30:00Z')
+  const reviewedAts = [approvedAt, '2026-12-04T08:00:00.000Z', 'not a date', -5, undefined, Number.NaN]
+  f.stores.B.set('guide-review-requests', reviewedAts.map((_, index) => request(`rr-${index}`, 'g1')))
+  const ids = []
+  for (let index = 0; index < reviewedAts.length; index++) {
+    ids.push((await f.service.command(index < 5 ? reader : colleague, report())).id)
+    await f.service.command(manager, fix(ids[index], `rr-${index}`))
+  }
+  f.stores.B.set('guide-review-requests', reviewedAts.map((reviewedAt, index) => request(`rr-${index}`, 'g1', { status: 'approved', reviewedBy: 'manager@example.test', reviewedAt })))
+  await f.service.snapshot(reader)
+  const byId = Object.fromEntries(f.stored().items.map(item => [item.id, item]))
+  const now = new Date(NOW).toISOString()
+  assert.deepEqual(ids.map(id => byId[id].resolvedAt), ['2026-12-05T09:30:00.000Z', '2026-12-04T08:00:00.000Z', now, now, now, now])
+})
+
 test('invalid operation rows give FEEDBACK_UNAVAILABLE', async t => {
   const f = fixture(t)
   for (const operations of [[null], [{ id: 5 }], ['op-1'], [[]]]) {
@@ -394,11 +411,26 @@ test('without a responsible person (or with one who left), Guide Admins and mana
   assert.deepEqual(await notified(responsible), [])
   f.editGuide(guide => { guide.responsibleEmail = 'Gone@example.test' })
   for (const actor of [guideAdmin, manager]) assert.deepEqual(await notified(actor), [[item.id, true]], actor.email)
-  // The person still named as responsible can handle the report, but the notification goes to the team.
-  assert.deepEqual(await notified(member('gone@example.test', 'A')), [[item.id, false]])
+  // The person still named as responsible but no longer a user in the owning team can neither see nor handle the report.
+  const gone = member('gone@example.test', 'A')
+  assert.deepEqual(await notified(gone), [])
+  for (const input of [fix(item.id), act('reject', { feedbackId: item.id, reason: 'No' }), act('mark-fixed', { feedbackId: item.id })]) {
+    await assert.rejects(f.service.command(gone, input), code('FEEDBACK_FORBIDDEN'), input.type)
+  }
+  // The responsible person moved to team A: no longer in B's users, so B's Guide Admins and managers take over.
   f.editGuide(guide => { guide.responsibleEmail = 'OWNER@example.test' })
+  const users = f.stores.B.get('users')
+  delete users['owner@example.test']
+  f.stores.B.set('users', users)
+  const moved = member('owner@example.test', 'A')
+  assert.deepEqual(await notified(moved), [])
+  await assert.rejects(f.service.command(moved, fix(item.id)), code('FEEDBACK_FORBIDDEN'))
+  assert.deepEqual(await notified(guideAdmin), [[item.id, true]])
+  users['owner@example.test'] = { email: 'owner@example.test', fullName: 'Synthetic Owner' }
+  f.stores.B.set('users', users)
   assert.deepEqual(await notified(responsible), [[item.id, true]])
   assert.deepEqual(await notified(guideAdmin), [[item.id, false]])
+  assert.equal(f.stored().items[0].status, 'open')
 })
 
 test('reject needs a 1-500 character reason and stores rejectReason, resolvedBy, resolvedAt', async t => {

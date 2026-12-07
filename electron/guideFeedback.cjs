@@ -178,12 +178,13 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     return list(guides).find(guide => plain(guide) && guide.id === item.guideId) || null
   }
 
-  /** Who handles a report: the guide's current responsible person and the Guide Admins and managers of the handling teams. */
+  /** Who handles a report: the guide's current responsible person (while still a user in a handling team) and the Guide Admins and managers of the handling teams. */
   async function handling(ctx, item) {
     const guide = await currentGuide(ctx, item)
     const teams = handlerTeams(item, guide).filter(code => ctx.registered.includes(code))
     const admins = Object.fromEntries(await Promise.all(teams.map(async code => [code, list(await ctx.read.team(code, ADMINS_KEY))])))
-    return { responsibleEmail: typeof guide?.responsibleEmail === 'string' ? normalize(guide.responsibleEmail) : '', teams, admins }
+    const facts = { responsibleEmail: typeof guide?.responsibleEmail === 'string' ? normalize(guide.responsibleEmail) : '', teams, admins }
+    return { ...facts, responsibleActive: await responsibleActive(ctx, facts) }
   }
 
   async function responsibleActive(ctx, facts) {
@@ -327,7 +328,7 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
       // A report whose team cannot be read is left out; the other reports and `mine` still show.
       try {
         const facts = await handling(ctx, item)
-        if (canHandle(ctx, facts)) toHandle.push({ ...publicItem(item), notify: notifies(ctx, facts, await responsibleActive(ctx, facts)) })
+        if (canHandle(ctx, facts)) toHandle.push({ ...publicItem(item), notify: notifies(ctx, facts) })
       } catch (error) {
         if (!unavailable(error)) throw error
       }
