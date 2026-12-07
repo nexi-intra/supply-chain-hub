@@ -169,14 +169,21 @@ export function ManagerPanel({ onNavigateBack, onLogout, userEmail }: ManagerPan
     guides: groupGrantsByGuide(activeAccessGrants(guideAccessRequests), libraryItems.guides),
     knowledge: groupGrantsByGuide(activeAccessGrants(knowledgeAccessRequests), libraryItems.knowledge),
   }), [guideAccessRequests, knowledgeAccessRequests, libraryItems])
-  const { access: accessFeed } = useHubNotifications()
+  const { access: accessFeed, dismiss: dismissNotifications } = useHubNotifications()
+
+  // A failed read of the guides/articles only empties "Har adgang"; the pending requests still show.
+  const loadLibraryItems = (kind: LibraryKind) =>
+    window.kv.get<Guide[]>(LIBRARY_KEYS[kind].items).catch(error => {
+      console.error('Kunne ikke hente biblioteket:', error)
+      return [] as Guide[]
+    })
 
   const loadGuideAccessRequests = async () => {
     const [guideRequests, knowledgeRequests, guides, knowledge] = await Promise.all([
       loadAccessRequests('guides'),
       loadAccessRequests('knowledge'),
-      window.kv.get<Guide[]>(LIBRARY_KEYS.guides.items),
-      window.kv.get<Guide[]>(LIBRARY_KEYS.knowledge.items),
+      loadLibraryItems('guides'),
+      loadLibraryItems('knowledge'),
     ])
     setGuideAccessRequests(guideRequests)
     setKnowledgeAccessRequests(knowledgeRequests)
@@ -410,6 +417,8 @@ export function ManagerPanel({ onNavigateBack, onLogout, userEmail }: ManagerPan
   const handleReviewLibraryAccessRequest = (kind: LibraryKind, request: GuideAccessRequest, status: 'approved' | 'rejected') => {
     const setRequests = kind === 'guides' ? setGuideAccessRequests : setKnowledgeAccessRequests
     setRequests(current => current.map(item => item.id === request.id ? { ...item, status } : item))
+    // The bell reads the feed, which only sees the decision once the save finishes.
+    dismissNotifications([`access-request-${kind}-${request.id}`])
     toast.success(status === 'approved' ? t.managerPanel.guideAccessRequests.approved : t.managerPanel.guideAccessRequests.rejected)
     void reviewAccessRequest(kind, request, status, userEmail).then(() => accessFeed.refresh(), error => {
       console.error('Kunne ikke gemme adgangsanmodningen:', error)

@@ -245,7 +245,7 @@
       "reject": "Avslå",
       "approved": "Åtkomst godkänd",
       "rejected": "Förfrågan avslagen",
-      "wholeTeam": "Hela {team}, skickat av {name}",
+      "wholeTeam": "Hela {team}, skickad av {name}",
       "hasAccessTitle": "Har åtkomst",
       "hasAccessNone": "Ingen har åtkomst just nu",
       "revoke": "Ta bort åtkomst",
