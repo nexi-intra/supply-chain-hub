@@ -110,7 +110,7 @@ describe('access rule', () => {
   })
 
   it('without a home team nothing is granted, not even a team row lacking requestingTeamCode', () => {
-    expect(hasLibraryAccess([{ ...teamApproved, requestingTeamCode: undefined as unknown as string }], 'g', 'user@example.test', '', now)).toBe(false)
+    expect(hasLibraryAccess([{ ...teamApproved, requestingTeamCode: undefined as unknown as string }], 'g', 'user@example.test', undefined, now)).toBe(false)
     expect(hasLibraryAccess([grant], 'g', 'user@example.test', undefined, now)).toBe(false)
   })
 

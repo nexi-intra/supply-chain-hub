@@ -66,6 +66,7 @@ export async function loadAccessRequests(kind: LibraryKind): Promise<GuideAccess
 
 /** Approval grants lasting access (no expiresAt); the latest decision per track wins (see guideGrants.cjs). */
 export async function reviewAccessRequest(kind: LibraryKind, request: GuideAccessRequest, status: 'approved' | 'rejected', reviewerEmail: string, now = Date.now()): Promise<void> {
+  // Drop any old expiry so re-approving an old expired row becomes permanent.
   const { expiresAt: _expiresAt, ...row } = request
   await upsertInKvArray<GuideAccessRequest>(LIBRARY_KEYS[kind].requests, [{
     ...row,
