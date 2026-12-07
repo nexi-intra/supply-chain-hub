@@ -196,14 +196,16 @@ export function fixPlan(guideId: string, items: readonly GuideFeedback[], review
 }
 
 /**
- * Reports the active hub can fix (`here`): the guide is in its library, or the report belongs to the active team.
- * The rest (`elsewhere`) are fixed from the hub that owns the guide; here they can only be rejected.
+ * Reports the active hub can fix (`here`): the guide belongs to the active team, or it is a shared guide shared with
+ * the active team. The rest (`elsewhere`) are fixed from a hub that handles the guide; here they can only be rejected.
+ * Same rule as the review team main accepts for "start-fix".
  */
-export function splitFeedbackByHub<T extends GuideFeedback>(items: readonly T[], ownGuideIds: ReadonlySet<string>, currentTeamCode: string | undefined): { here: T[]; elsewhere: T[] } {
+export function splitFeedbackByHub<T extends GuideFeedback>(items: readonly T[], currentTeamCode: string | undefined): { here: T[]; elsewhere: T[] } {
   const here: T[] = []
   const elsewhere: T[] = []
   for (const item of items) {
-    if (ownGuideIds.has(item.guideId) || (!!currentTeamCode && item.ownerTeamCode === currentTeamCode)) here.push(item)
+    const fixable = !!currentTeamCode && (item.ownerTeamCode === currentTeamCode || (item.ownerTeamCode === '_shared' && !!item.sharedWithTeamCodes?.includes(currentTeamCode)))
+    if (fixable) here.push(item)
     else elsewhere.push(item)
   }
   return { here, elsewhere }

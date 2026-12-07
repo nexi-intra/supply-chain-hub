@@ -231,8 +231,8 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     if (!FROM[cmd.type].includes(item.status)) fail('FEEDBACK_STATE', `A report that is ${item.status} cannot change this way`)
     let next
     if (cmd.type === 'start-fix') {
-      // The request must live in a team the report belongs to, or in the actor's own home team.
-      const teams = [...(await handling(ctx, item)).teams, ctx.homeTeamCode]
+      // The request must live in one of the teams that handle the report; the actor's home team counts only when it is one of them.
+      const teams = (await handling(ctx, item)).teams
       const request = teams.includes(cmd.reviewTeamCode) && ctx.registered.includes(cmd.reviewTeamCode) ? findRequest(await reviewRequests(ctx, item.library, cmd.reviewTeamCode), cmd.reviewRequestId) : null
       if (!request || request.guideId !== item.guideId) fail('FEEDBACK_INVALID', 'The review request does not exist for this guide')
       next = { ...item, status: 'in-review', reviewRequestId: cmd.reviewRequestId, reviewTeamCode: cmd.reviewTeamCode }

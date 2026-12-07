@@ -23,7 +23,7 @@ const report = (overrides: Partial<HandledGuideFeedback> & Pick<HandledGuideFeed
 })
 
 const render = (kind: 'guides' | 'knowledge' = 'guides', reviewRequests: GuideReviewRequest[] = []) =>
-  renderToStaticMarkup(<LibraryProvider kind={kind}><GuideFeedbackQueue onFixGuide={vi.fn()} ownGuideIds={new Set(['guide-a', 'guide-b'])} currentTeamCode="SCT" reviewRequests={reviewRequests} onOpenReviewRequest={vi.fn()} /></LibraryProvider>)
+  renderToStaticMarkup(<LibraryProvider kind={kind}><GuideFeedbackQueue onFixGuide={vi.fn()} currentTeamCode="SCT" reviewRequests={reviewRequests} onOpenReviewRequest={vi.fn()} /></LibraryProvider>)
 
 describe('GuideFeedbackQueue', () => {
   it('is hidden when there is nothing to handle in this library', () => {
@@ -65,7 +65,9 @@ describe('GuideFeedbackQueue', () => {
     ]
     const html = render('guides', requests)
     expect(html.match(/Ret guiden<\/button>/g)).toHaveLength(1)
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>.*?Åbn i TCD<\/button>/)
+    // "Åbn i <team>" is a plain label, not a (disabled) button.
+    expect(html).toMatch(/<span[^>]*>(?:(?!<\/span>).)*Åbn i TCD<\/span>/)
+    expect(html).not.toMatch(/<button[^>]*>(?:(?!<\/button>).)*Åbn i TCD/)
     expect(html.match(/Afvis<\/button>/g)).toHaveLength(4)
     // Only the report linked to a request in the active team's list gets the link.
     expect(html.match(/Vis review-anmodningen<\/button>/g)).toHaveLength(1)

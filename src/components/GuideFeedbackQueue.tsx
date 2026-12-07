@@ -16,8 +16,7 @@ import { relativeTime } from '@/lib/multiplayerView'
 interface GuideFeedbackQueueProps {
   /** "Ret guiden" on one report: the guide and the reports the fix starts with. */
   onFixGuide: (guideId: string, items: GuideFeedback[]) => void
-  /** The guides in the active hub's library; reports on other guides are fixed from the hub that owns them. */
-  ownGuideIds: ReadonlySet<string>
+  /** The active team: its own guides and the shared guides shared with it are fixed here, the rest in a hub that handles them. */
   currentTeamCode: string | undefined
   /** The active team's review requests, so a report being fixed can link to its request. */
   reviewRequests: readonly GuideReviewRequest[]
@@ -27,13 +26,13 @@ interface GuideFeedbackQueueProps {
 const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
 
 /** "Fejl og forslag til dine guides" at the top of "Review og kladder": the reports the user may handle in this library. Hidden when there are none. */
-export function GuideFeedbackQueue({ onFixGuide, ownGuideIds, currentTeamCode, reviewRequests, onOpenReviewRequest }: GuideFeedbackQueueProps) {
+export function GuideFeedbackQueue({ onFixGuide, currentTeamCode, reviewRequests, onOpenReviewRequest }: GuideFeedbackQueueProps) {
   const { t, language, kind } = useLibraryLanguage()
   const labels = t.guideLibrary.feedbackQueue
   const { feedback } = useHubNotifications()
   const id = useId()
   const groups = useMemo(() => groupFeedbackForQueue(feedback.toHandle, kind), [feedback.toHandle, kind])
-  const fixableHere = useMemo(() => new Set(splitFeedbackByHub(feedback.toHandle, ownGuideIds, currentTeamCode).here.map(item => item.id)), [feedback.toHandle, ownGuideIds, currentTeamCode])
+  const fixableHere = useMemo(() => new Set(splitFeedbackByHub(feedback.toHandle, currentTeamCode).here.map(item => item.id)), [feedback.toHandle, currentTeamCode])
   const [rejecting, setRejecting] = useState<HandledGuideFeedback | null>(null)
   const [reason, setReason] = useState('')
   const [sending, setSending] = useState(false)
@@ -125,7 +124,7 @@ export function GuideFeedbackQueue({ onFixGuide, ownGuideIds, currentTeamCode, r
                         <Button size="sm" variant="outline" className="gap-1.5 text-destructive" onClick={() => openReject(item)}><X size={16} />{labels.reject}</Button>
                         {!inReview && (here
                           ? <Button size="sm" className="gap-1.5" onClick={() => onFixGuide(item.guideId, [item])}><PencilSimple size={16} />{labels.fix}</Button>
-                          : <Button size="sm" variant="secondary" className="gap-1.5" disabled><Buildings size={16} />{fill(labels.openIn, { team: ownerTeam })}</Button>)}
+                          : <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"><Buildings size={16} aria-hidden="true" />{fill(labels.openIn, { team: ownerTeam })}</span>)}
                       </div>
                     </li>
                   )

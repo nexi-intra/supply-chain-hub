@@ -204,9 +204,8 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   }, [])
 
   const myGuides = useMemo(() => ownLibraryGuides(guides, sharedGuides, currentTeamCode), [guides, sharedGuides, currentTeamCode])
-  const myGuideIds = useMemo(() => new Set(myGuides.map((guide) => guide.id)), [myGuides])
   // Open reports in this library the user may fix in this hub; shown as a badge on "Review og kladder".
-  const openFeedbackCount = splitFeedbackByHub(feedback.toHandle.filter(item => item.library === kind && item.status === 'open'), myGuideIds, currentTeamCode).here.length
+  const openFeedbackCount = splitFeedbackByHub(feedback.toHandle.filter(item => item.library === kind && item.status === 'open'), currentTeamCode).here.length
   // "Ret guiden": the guide being fixed and the reports the revision covers, shown beside the editor.
   const [feedbackFix, setFeedbackFix] = useState<{ guideId: string; selectedIds: string[] } | null>(null)
   const feedbackFixItems = feedbackFix ? feedback.toHandle.filter(item => item.library === kind && item.guideId === feedbackFix.guideId && item.status === 'open') : []
@@ -1472,7 +1471,6 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
           <>
             <GuideFeedbackQueue
               onFixGuide={handleFixGuideFromFeedback}
-              ownGuideIds={myGuideIds}
               currentTeamCode={currentTeamCode}
               reviewRequests={reviewRequests || []}
               onOpenReviewRequest={(request) => {

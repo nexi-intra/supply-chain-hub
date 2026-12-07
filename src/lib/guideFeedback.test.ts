@@ -149,20 +149,22 @@ describe('"Ret guiden"', () => {
     expect(fixPlan('guide-a', items, [request({ id: 'delete', action: 'delete', proposedGuide: undefined })], 'bo@example.test')).toEqual({ kind: 'blocked' })
   })
 
-  it('splitFeedbackByHub keeps reports on the active hub\'s guides here and the rest for their own hub', () => {
+  it('splitFeedbackByHub keeps reports on the active team\'s guides and on guides shared with it here, and the rest for their own hub', () => {
     const own = report({ id: 'own' })
     const sharedHere = report({ id: 'shared-here', ownerTeamCode: '_shared', sharedWithTeamCodes: ['SCT', 'TCD'], guideId: 'guide-s' })
     // The guide was deleted, but the report still belongs to the active team.
     const deletedGuide = report({ id: 'deleted', guideId: 'guide-gone' })
     const otherTeam = report({ id: 'other', ownerTeamCode: 'TCD', guideId: 'guide-t' })
     const sharedElsewhere = report({ id: 'shared-elsewhere', ownerTeamCode: '_shared', sharedWithTeamCodes: ['TCD', 'XYZ'], guideId: 'guide-x' })
+    // Another team's guide with the same id as one in the active library is still fixed in its own hub.
+    const sameIdElsewhere = report({ id: 'same-id-elsewhere', ownerTeamCode: 'TCD', guideId: 'guide-a' })
 
-    const split = splitFeedbackByHub([own, sharedHere, deletedGuide, otherTeam, sharedElsewhere], new Set(['guide-a', 'guide-s']), 'SCT')
+    const split = splitFeedbackByHub([own, sharedHere, deletedGuide, otherTeam, sharedElsewhere, sameIdElsewhere], 'SCT')
     expect(split.here.map(item => item.id)).toEqual(['own', 'shared-here', 'deleted'])
-    expect(split.elsewhere.map(item => item.id)).toEqual(['other', 'shared-elsewhere'])
+    expect(split.elsewhere.map(item => item.id)).toEqual(['other', 'shared-elsewhere', 'same-id-elsewhere'])
 
-    // Until the active team is known, only the guides in the library count.
-    expect(splitFeedbackByHub([own, otherTeam, deletedGuide], new Set(['guide-a']), undefined).here.map(item => item.id)).toEqual(['own'])
+    // Until the active team is known, nothing can be fixed here.
+    expect(splitFeedbackByHub([own, sharedHere, otherTeam], undefined)).toEqual({ here: [], elsewhere: [own, sharedHere, otherTeam] })
 
     expect(feedbackOwnerLabel(otherTeam)).toBe('TCD')
     expect(feedbackOwnerLabel(sharedElsewhere)).toBe('TCD, XYZ')

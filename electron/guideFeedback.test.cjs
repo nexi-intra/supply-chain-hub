@@ -210,15 +210,18 @@ test('the creator can handle every report but is notified only as a real Guide A
   assert.deepEqual((await f.service.snapshot(creator)).toHandle, [{ ...item, notify: true }])
 })
 
-test('start-fix only links a review request in a team the report belongs to or in the actor\'s home team', async t => {
+test('start-fix only links a review request in a team that handles the report, also for the actor\'s home team', async t => {
   const f = fixture(t)
   f.stores.A.set('guide-review-requests', [request('rrA', 'g1'), request('rrA-shared', 'sg1')])
   const item = await f.service.command(reader, report())
   await assert.rejects(f.service.command(manager, fix(item.id, 'rrA', 'A')), code('FEEDBACK_INVALID'))
+  // The creator's home team is A, but A does not handle B's guide.
+  await assert.rejects(f.service.command(creator, fix(item.id, 'rrA', 'A')), code('FEEDBACK_INVALID'))
   assert.equal(f.stored().items[0].status, 'open')
-  assert.equal((await f.service.command(creator, fix(item.id, 'rrA', 'A'))).reviewTeamCode, 'A')
+  assert.equal((await f.service.command(creator, fix(item.id, 'rr1', 'B'))).reviewTeamCode, 'B')
   const shared = await f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'sg1' }))
   await assert.rejects(f.service.command(guideAdmin, fix(shared.id, 'rrA-shared', 'A')), code('FEEDBACK_INVALID'))
+  await assert.rejects(f.service.command(creator, fix(shared.id, 'rrA-shared', 'A')), code('FEEDBACK_INVALID'))
   const guides = f.stores._shared.get('shared-guides')
   guides[0].sharedWithTeamCodes = ['B', 'C', 'A']
   f.stores._shared.set('shared-guides', guides)
@@ -488,9 +491,12 @@ test('the approver of the linked review request may mark it fixed, but not a Gui
   const linked = await f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'sg1' }))
   const other = await f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'sg1' }))
   const open = await f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'sg1' }))
-  // The creator's home team is A, so a request there may be linked.
+  // The guide was shared with A when the fix started in A's review; A has since left the sharing.
+  const share = teams => { const guides = f.stores._shared.get('shared-guides'); guides[0].sharedWithTeamCodes = teams; f.stores._shared.set('shared-guides', guides) }
+  share(['B', 'C', 'A'])
   await f.service.command(creator, fix(linked.id, 'rrA', 'A'))
   await f.service.command(creator, fix(other.id, 'rrA', 'A'))
+  share(['B', 'C'])
   for (const actor of [adminA, stranger]) await assert.rejects(f.service.command(actor, act('mark-fixed', { feedbackId: linked.id })), code('FEEDBACK_FORBIDDEN'), actor.email)
   await assert.rejects(f.service.command(reader, act('mark-fixed', { feedbackId: open.id })), code('FEEDBACK_FORBIDDEN'))
   await assert.rejects(f.service.command(reader, act('reopen', { feedbackId: linked.id })), code('FEEDBACK_FORBIDDEN'))
