@@ -83,9 +83,15 @@ test('latest rejection revokes earlier approval rather than reviving old grants'
   const f = fixture(t); f.other.set('guide-access-requests', [f.request, { ...f.request, id: 'r2', status: 'rejected', requestedAt: '2026-09-02T00:00:00Z' }])
   assert.equal((await f.reader.readTeam(f.actor, 'B', 'guides'))[0].content, '')
 })
-test('request lists disclose only the authenticated account and home team', async t => {
-  const f = fixture(t); f.other.set('guide-access-requests', [f.request, { ...f.request, id: 'foreign', requestingUserEmail: 'other@example.test' }])
-  assert.deepEqual(await f.reader.readTeam(f.actor, 'B', 'guide-access-requests'), [f.request])
+test('request lists show my own rows and my home team\'s team rows, but no one else\'s personal rows', async t => {
+  const f = fixture(t), teamRow = { ...f.request, id: 'team', scope: 'team', requestingUserEmail: 'other@example.test' }
+  f.other.set('guide-access-requests', [f.request, { ...f.request, id: 'foreign', requestingUserEmail: 'other@example.test' }, teamRow, { ...teamRow, id: 'team-b', requestingTeamCode: 'B' }])
+  assert.deepEqual(await f.reader.readTeam(f.actor, 'B', 'guide-access-requests'), [f.request, teamRow])
+})
+test('team grant unlocks content and files for a colleague', async t => {
+  const f = fixture(t); f.other.set('guide-access-requests', [{ ...f.request, scope: 'team', requestingUserEmail: 'colleague@example.test' }])
+  assert.equal((await f.reader.readTeam(f.actor, 'B', 'guides'))[0].content, 'SECRET BODY')
+  assert.equal(await f.reader.readTeam(f.actor, 'B', 'file_image_chunk_0'), 'IMAGE')
 })
 test('unknown keys, internal session keys and arbitrary paths are denied', async t => {
   const f = fixture(t)
@@ -163,6 +169,39 @@ test('request submission constructs identity/status itself and retries without a
   assert.equal(rows[0].requestingUserName, 'Synthetic User'); assert.notEqual(rows[0].id, 'spoofed')
   f.reader.submitRequest(f.actor, 'B', fake); assert.equal(f.other.get('guide-access-requests', { skipCache: true }).length, 1)
   assert.throws(() => f.reader.submitRequest(f.actor, 'B', { guideId: 'missing' }), code('AUTH_FORBIDDEN'))
+})
+test('team request is stored with scope team and is not duplicated while pending', t => {
+  const f = fixture(t)
+  f.reader.submitRequest(f.actor, 'B', { guideId: 'g1', scope: 'team' }); f.reader.submitRequest(f.actor, 'B', { guideId: 'g1', scope: 'team' })
+  const rows = f.other.get('guide-access-requests', { skipCache: true })
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].scope, 'team'); assert.equal(rows[0].requestingTeamCode, 'A'); assert.equal(rows[0].requestingUserEmail, f.actor.email); assert.equal(rows[0].status, 'pending')
+})
+test('a pending team request from a colleague blocks a duplicate team request', t => {
+  const f = fixture(t), colleague = { ...f.request, id: 'team', scope: 'team', status: 'pending', requestingUserEmail: 'other@example.test' }
+  f.other.set('guide-access-requests', [colleague])
+  assert.deepEqual(f.reader.submitRequest(f.actor, 'B', { guideId: 'g1', scope: 'team' }), [colleague])
+  assert.deepEqual(f.other.get('guide-access-requests', { skipCache: true }), [colleague])
+  const rows = f.reader.submitRequest(f.actor, 'B', { guideId: 'g1' })
+  assert.equal(rows.length, 2); assert.equal(rows[1].scope, 'user'); assert.equal(rows[1].requestingUserEmail, f.actor.email)
+})
+test('scope other than user or team is refused', t => {
+  const f = fixture(t)
+  assert.throws(() => f.reader.submitRequest(f.actor, 'B', { guideId: 'g1', scope: 'admin' }), code('AUTH_FORBIDDEN'))
+  assert.equal(f.other.get('guide-access-requests', { skipCache: true }), undefined)
+})
+test('no new request when the same track already has access', t => {
+  const f = fixture(t); f.other.set('guide-access-requests', [f.request])
+  assert.deepEqual(f.reader.submitRequest(f.actor, 'B', { guideId: 'g1' }), [f.request])
+  const rows = f.reader.submitRequest(f.actor, 'B', { guideId: 'g1', scope: 'team' })
+  assert.equal(rows.length, 2); assert.equal(rows[1].scope, 'team'); assert.equal(rows[1].status, 'pending')
+  assert.equal(f.other.get('guide-access-requests', { skipCache: true }).length, 2)
+})
+test('an active team grant blocks a new team request from any member, so the approval is not cancelled', async t => {
+  const f = fixture(t), teamGrant = { ...f.request, id: 'team', scope: 'team', requestingUserEmail: 'other@example.test' }
+  f.other.set('guide-access-requests', [teamGrant])
+  assert.deepEqual(f.reader.submitRequest(f.actor, 'B', { guideId: 'g1', scope: 'team' }), [teamGrant])
+  assert.equal((await f.reader.readTeam(f.actor, 'B', 'guides'))[0].content, 'SECRET BODY')
 })
 function knowledgeFixture(t) {
   const f = fixture(t)

@@ -4,6 +4,10 @@ const { guideAccessIds } = require('./guideGrants.cjs')
 const { LIBRARIES, KINDS, libraryForItemsKey, libraryForRequestsKey } = require('./libraryKeys.cjs')
 const normalize = value => String(value || '').trim().toLowerCase()
 function fail(code = 'AUTH_FORBIDDEN') { const error = new Error(code); error.code = code; throw error }
+// What a user may see of another team's access requests: own rows plus every team row of the home team.
+const visibleRequests = (rows, actor) => (rows || []).filter(row => row.requestingTeamCode === actor.home.folderName && (row.scope === 'team' || normalize(row.requestingUserEmail) === actor.email))
+// Personal track = own e-mail with scope undefined/'user'; team track = scope 'team' for the whole home team.
+const sameTrack = (row, actor, guideId, scope) => row.guideId === guideId && row.requestingTeamCode === actor.home.folderName && (scope === 'team' ? row.scope === 'team' : (row.scope === undefined || row.scope === 'user') && normalize(row.requestingUserEmail) === actor.email)
 const OVERVIEW_KEYS = new Set(['users', 'vacation-entries', 'sick-leave-entries', 'home-office-patterns', 'home-office-exceptions'])
 const LEADERBOARDS = new Set(['brickbreak-global-leaderboard', 'brickbreak-v2-global-leaderboard', 'chicken-invaders-global-leaderboard', 'endless-dodger-global-leaderboard', 'neon-snake-global-leaderboard', 'nexi-flyer-global-leaderboard', 'parcel-pilot-global-leaderboard', 'cargo-stack-global-leaderboard', 'route-runner-global-leaderboard', 'tetris-global-leaderboard'])
 // Kun version/platform/tidsstempel pr. e-mail - ingen personfoelsomme data -
@@ -63,7 +67,7 @@ function createTeamReader({ getRoot, listTeams, openStore, now = Date.now }) {
     return storeCache.get(directory)
   }
   function requests(store, actor, kind = 'guides') {
-    return store.getAsync(LIBRARIES[kind].requests, { skipCache: true }).then(rows => (rows || []).filter(row => normalize(row.requestingUserEmail) === actor.email && row.requestingTeamCode === actor.home.folderName))
+    return store.getAsync(LIBRARIES[kind].requests, { skipCache: true }).then(rows => visibleRequests(rows, actor))
   }
   async function guides(store, actor, kind = 'guides') {
     const { items, requests: grants } = LIBRARIES[kind]
@@ -133,22 +137,24 @@ function createTeamReader({ getRoot, listTeams, openStore, now = Date.now }) {
     return undefined
   }
   function submitRequest(actor, folder, input, kind = 'guides') {
-    if (!KINDS.includes(kind) || folder === actor.home.folderName || typeof input?.guideId !== 'string') fail()
+    const scope = input?.scope === undefined ? 'user' : input.scope
+    if (!KINDS.includes(kind) || folder === actor.home.folderName || typeof input?.guideId !== 'string' || (scope !== 'user' && scope !== 'team')) fail()
     const { items, requests: grants } = LIBRARIES[kind]
     const store = storeFor(folder), guide = (store.get(items, { skipCache: true }) || []).find(item => item.id === input.guideId)
     if (!guide) fail()
     const users = storeFor(actor.home.folderName).get('users', { skipCache: true }) || {}
     const user = Object.entries(users).find(([key, value]) => normalize(value?.email || key) === actor.email)?.[1]
-    const request = { id: crypto.randomUUID(), guideId: guide.id, guideTitle: guide.title, requestingTeamCode: actor.home.folderName, requestingUserEmail: actor.email, requestingUserName: user?.fullName || actor.email, status: 'pending', requestedAt: new Date(now()).toISOString() }
-    let own
+    const request = { id: crypto.randomUUID(), guideId: guide.id, guideTitle: guide.title, requestingTeamCode: actor.home.folderName, requestingUserEmail: actor.email, requestingUserName: user?.fullName || actor.email, scope, status: 'pending', requestedAt: new Date(now()).toISOString() }
+    let visible
     store.mutate(grants, value => {
-      const rows = value || []
-      const existing = rows.find(row => row.guideId === guide.id && normalize(row.requestingUserEmail) === actor.email && row.requestingTeamCode === actor.home.folderName && row.status === 'pending')
-      const next = existing ? rows : [...rows, request]
-      own = next.filter(row => normalize(row.requestingUserEmail) === actor.email && row.requestingTeamCode === actor.home.folderName)
+      const rows = value || [], track = rows.filter(row => sameTrack(row, actor, guide.id, scope))
+      // A new pending row would be the newest on its track and cancel an active approval, e.g. a colleague's team grant.
+      const blocked = track.some(row => row.status === 'pending') || guideAccessIds(track, actor.email, actor.home.folderName, now()).has(guide.id)
+      const next = blocked ? rows : [...rows, request]
+      visible = visibleRequests(next, actor)
       return next
     })
-    return own
+    return visible
   }
   return { readTeam, readTeamMany, readTeamsMany, readSharedFile, submitRequest }
 }

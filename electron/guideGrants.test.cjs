@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { guideAccessIds, countWaitingAccessRequests } = require('./guideGrants.cjs')
+const { guideAccessIds, isActiveGrant, countWaitingAccessRequests } = require('./guideGrants.cjs')
 const now = Date.parse('2026-09-15T00:00:00Z')
 const grant = { guideId: 'g', requestingUserEmail: 'user@example.test', requestingTeamCode: 'A', status: 'approved', requestedAt: '2026-09-01T00:00:00Z', expiresAt: '2026-09-16T00:00:00Z' }
 const read = rows => [...guideAccessIds(rows, 'USER@example.test', 'A', now)]
@@ -30,6 +30,16 @@ test('team grant for another team gives nothing', () => {
 })
 test('a newer personal pending request does not cancel a team approval', () => {
   assert.deepEqual(read([teamApproved, { ...grant, status: 'pending', requestedAt: '2026-09-03T00:00:00Z' }]), ['g'])
+})
+test('my own newer team pending request does not cancel my personal approval', () => {
+  assert.deepEqual(read([grant, { ...grant, scope: 'team', status: 'pending', requestedAt: '2026-09-03T00:00:00Z' }]), ['g'])
+})
+test('without a home folder nothing is granted, not even a team row lacking requestingTeamCode', () => {
+  assert.deepEqual([...guideAccessIds([{ ...teamApproved, requestingTeamCode: undefined }], 'user@example.test', undefined, now)], [])
+})
+test('isActiveGrant defaults to the current time', () => {
+  assert.equal(isActiveGrant({ ...grant, expiresAt: '2999-01-01T00:00:00Z' }), true)
+  assert.equal(isActiveGrant({ ...grant, expiresAt: '2000-01-01T00:00:00Z' }), false)
 })
 test('a revoked row ends access on its own track only', () => {
   assert.deepEqual(read([grant, { ...grant, status: 'revoked', requestedAt: '2026-09-02T00:00:00Z' }]), [])

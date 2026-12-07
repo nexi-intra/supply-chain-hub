@@ -1,12 +1,13 @@
 const normalize = value => String(value || '').trim().toLowerCase()
 const list = rows => Array.isArray(rows) ? rows : []
 // Approved and not expired. No expiresAt = permanent; an invalid expiresAt counts as expired.
-const isActiveGrant = (row, now) => row?.status === 'approved' && (!row.expiresAt || (Number.isFinite(Date.parse(row.expiresAt)) && Date.parse(row.expiresAt) > now))
+const isActiveGrant = (row, now = Date.now()) => row?.status === 'approved' && (!row.expiresAt || (Number.isFinite(Date.parse(row.expiresAt)) && Date.parse(row.expiresAt) > now))
 // Shared by the guide catalogue and Hubert. Only own-home-team rows count. Personal rows (scope undefined/'user',
 // own e-mail) and team rows (scope 'team') are separate tracks: the newest row per guide and track decides that
 // track, so a newer personal request never cancels a team approval and vice versa. Access = one active track.
 function guideAccessIds(rows, email, homeFolder, now = Date.now()) {
   const latest = new Map()
+  if (!homeFolder) return new Set()
   for (const row of list(rows)) {
     if (row?.requestingTeamCode !== homeFolder || typeof row.guideId !== 'string') continue
     const track = row.scope === 'team' ? 'team' : (row.scope === undefined || row.scope === 'user') && normalize(row.requestingUserEmail) === normalize(email) ? 'user' : null
