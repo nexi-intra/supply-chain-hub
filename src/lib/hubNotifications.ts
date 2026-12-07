@@ -241,7 +241,7 @@ export function buildHubNotificationItems(input: HubNotificationInput): HubNotif
         const name = request.requestingUserName || request.requestingUserEmail
         const team = request.requestingTeamCode
         const who = request.scope === 'team'
-          ? pick(language, { da: `Hele ${team}, sendt af ${name}`, en: `All of ${team}, sent by ${name}`, fi: `Koko ${team}, lähettäjä ${name}`, sv: `Hela ${team}, skickat av ${name}` })
+          ? pick(language, { da: `Hele ${team}, sendt af ${name}`, en: `All of ${team}, sent by ${name}`, fi: `Koko ${team}, lähettäjä ${name}`, sv: `Hela ${team}, skickad av ${name}` })
           : name
         result.push({
           id: `access-request-${kind}-${request.id}`,
