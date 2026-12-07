@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GuideAccessRequest } from '@/lib/types'
 
-// Isolated hook harness (same pattern as useKV.test.ts): every setState call is recorded,
-// effects run once and their cleanups run after each test.
-const harness = vi.hoisted(() => ({ values: [] as unknown[], cleanup: [] as (() => void)[] }))
+// Isolated hook harness (same pattern as useKV.test.ts): every setState call is recorded, and calling the hook
+// again acts as a re-render that sees the last recorded state. The effect runs again only when its deps change;
+// its cleanups run after each test.
+const harness = vi.hoisted(() => ({ values: [] as unknown[], cleanup: [] as (() => void)[], deps: null as unknown[] | null }))
 vi.mock('react', () => ({
-  useState: (initial: unknown) => [initial, (next: unknown) => { harness.values.push(next) }],
+  useState: (initial: unknown) => [harness.values.length ? harness.values[harness.values.length - 1] : initial, (next: unknown) => { harness.values.push(next) }],
   useRef: (initial: unknown) => ({ current: initial }),
   useCallback: (callback: unknown) => callback,
-  useEffect: (effect: () => (() => void) | void) => { const cleanup = effect(); if (cleanup) harness.cleanup.push(cleanup) },
+  useEffect: (effect: () => (() => void) | void, deps?: unknown[]) => {
+    if (deps && harness.deps && deps.length === harness.deps.length && deps.every((dep, index) => Object.is(dep, harness.deps?.[index]))) return
+    harness.deps = deps ?? null
+    const cleanup = effect()
+    if (cleanup) harness.cleanup.push(cleanup)
+  },
 }))
 import { ACCESS_POLL_MS, useLibraryAccessFeed } from './useLibraryAccessFeed'
 
@@ -38,7 +44,7 @@ function stubWindow(options: { kv?: Record<string, unknown>; teams?: Record<stri
   return { kv, registry, kvData, teams }
 }
 
-beforeEach(() => { harness.values = []; harness.cleanup = [] })
+beforeEach(() => { harness.values = []; harness.cleanup = []; harness.deps = null })
 afterEach(() => { for (const cleanup of harness.cleanup) cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('useLibraryAccessFeed', () => {
@@ -146,5 +152,47 @@ describe('useLibraryAccessFeed', () => {
     expect(error).toHaveBeenCalled()
     expect(harness.values).toHaveLength(updates)
     expect(latest().myAccessDecisions).toEqual([{ kind: 'guides', teamCode: 'B', request: mine }])
+  })
+
+  it('is loaded only after the first load has finished', async () => {
+    const { registry } = stubWindow({ teams: { B: [[], []] } })
+    let finish: (value: unknown[][][]) => void = () => {}
+    registry.readTeamsKeys.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    expect(useLibraryAccessFeed('user@example.test', false).loaded).toBe(false)
+    await flush()
+    expect(useLibraryAccessFeed('user@example.test', false).loaded).toBe(false)
+    finish([[[], []]])
+    await flush()
+    expect(useLibraryAccessFeed('user@example.test', false).loaded).toBe(true)
+  })
+
+  it('is loaded after a failed first load too', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { registry } = stubWindow({ teams: { B: [[], []] } })
+    registry.readTeamsKeys.mockRejectedValueOnce(new Error('offline'))
+    useLibraryAccessFeed('user@example.test', false)
+    await flush()
+    const feed = useLibraryAccessFeed('user@example.test', false)
+    expect(feed.loaded).toBe(true)
+    expect(feed.myAccessDecisions).toEqual([])
+    expect(feed.revision).toBe(0)
+  })
+
+  it('is not loaded again until the load for the new manager state has finished', async () => {
+    const pending = row('r1', { requestingTeamCode: 'B', requestingUserEmail: 'other@example.test' })
+    const { kv } = stubWindow({ kv: { 'guide-access-requests': [pending] }, teams: { B: [[], []] } })
+    useLibraryAccessFeed('user@example.test', false)
+    await flush()
+    expect(useLibraryAccessFeed('user@example.test', false).loaded).toBe(true)
+    let release: () => void = () => {}
+    kv.get.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve([pending]) }))
+    expect(useLibraryAccessFeed('user@example.test', true).loaded).toBe(false)
+    await flush()
+    expect(useLibraryAccessFeed('user@example.test', true).loaded).toBe(false)
+    release()
+    await flush()
+    const feed = useLibraryAccessFeed('user@example.test', true)
+    expect(feed.loaded).toBe(true)
+    expect(feed.accessRequests).toEqual({ guides: [pending], knowledge: [] })
   })
 })

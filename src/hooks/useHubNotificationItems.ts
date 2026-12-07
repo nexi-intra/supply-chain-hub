@@ -32,7 +32,7 @@ export interface HubSearchData {
 export interface HubNotificationsValue {
   /** What the bell shows: everything that needs attention minus what the user removed. */
   items: HubNotificationItem[]
-  /** True once the snapshot-based sources have answered; the KV sources are covered by a short grace period. */
+  /** True once the snapshot-based sources and the access feed have answered; the KV sources are covered by a short grace period. */
   settled: boolean
   multiplayer: MultiplayerNotificationState
   /** Removes notifications for good (clicked or deleted) and marks them read in the module they came from. */
@@ -83,6 +83,8 @@ function acknowledgeInModules(items: readonly HubNotificationItem[]) {
 export function useHubNotificationItems(userEmail: string): HubNotificationsValue {
   const { language } = useLanguage()
   const [isAdminOrManager, setIsAdminOrManager] = useState(false)
+  // False until hasManagerAccess has answered, so the notification baseline waits for the final manager state.
+  const [managerKnown, setManagerKnown] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [emails] = useKV<Email[]>('emails', [])
   const [vacations] = useKV<VacationEntry[]>('vacation-entries', [])
@@ -101,7 +103,7 @@ export function useHubNotificationItems(userEmail: string): HubNotificationsValu
   const counts = useCountNotifications(userEmail)
   const [links, setLinks] = useState<LinksSnapshot | null>(null)
   const [nisseFinds, setNisseFinds] = useState<NisseFind[]>([])
-  const { accessRequests, myAccessDecisions, revision: accessRevision, refresh: refreshAccess } = useLibraryAccessFeed(userEmail, isAdminOrManager)
+  const { accessRequests, myAccessDecisions, revision: accessRevision, loaded: accessLoaded, refresh: refreshAccess } = useLibraryAccessFeed(userEmail, isAdminOrManager)
 
   // Nisse finds reach the creator only (main returns [] to everyone else and reads nothing outside the season).
   useEffect(() => {
@@ -129,7 +131,11 @@ export function useHubNotificationItems(userEmail: string): HubNotificationsValu
   useEffect(() => {
     let active = true
     setIsAdminOrManager(false)
-    hasManagerAccess(userEmail).then(access => { if (active) setIsAdminOrManager(access) }).catch(() => {})
+    setManagerKnown(false)
+    hasManagerAccess(userEmail)
+      .then(access => { if (active) setIsAdminOrManager(access) })
+      .catch(() => {})
+      .finally(() => { if (active) setManagerKnown(true) })
     return () => { active = false }
   }, [userEmail])
 
@@ -169,7 +175,7 @@ export function useHubNotificationItems(userEmail: string): HubNotificationsValu
     acknowledgeInModules(allItemsRef.current.filter(item => wanted.has(item.id)))
   }, [setDismissedIds])
 
-  const settled = improvements.loaded && multiplayer.loaded && highFives.loaded && counts.loaded
+  const settled = improvements.loaded && multiplayer.loaded && highFives.loaded && counts.loaded && managerKnown && accessLoaded
   const searchData = useMemo<HubSearchData>(() => ({ emails, projects, personalTodos, guides, improvements: improvements.cases, links: links?.links ?? [] }), [emails, projects, personalTodos, guides, improvements.cases, links])
   const access = useMemo(() => ({ revision: accessRevision, refresh: refreshAccess }), [accessRevision, refreshAccess])
   return useMemo(() => ({ items, settled, multiplayer, dismiss, searchData, access }), [items, settled, multiplayer, dismiss, searchData, access])
