@@ -555,6 +555,31 @@ const baseTranslations = {
         exportedToLibrarySuffix: "eksporteret til biblioteket",
         exportPartialPrefix: "eksporteret,",
         exportPartialSuffix: "fejlede — se konsollen for detaljer"
+      },
+      feedbackQueue: {
+        title: "Fejl og forslag til dine guides ({count})",
+        description: "Læsere har meldt fejl eller foreslået ændringer. Ret guiden, eller afvis med en begrundelse.",
+        typeWrong: "Fejl",
+        typeUnclear: "Uklart",
+        typeSuggestion: "Forslag",
+        step: "Trin {step}",
+        quote: "Citat",
+        proposedText: "Foreslået tekst",
+        reporter: "{name} ({team})",
+        inReview: "Under rettelse",
+        fix: "Ret guiden",
+        reject: "Afvis",
+        rejectTitle: "Afvis fejlmeldingen",
+        rejectSuggestionTitle: "Afvis forslaget",
+        rejectDescription: "{name} får begrundelsen at se.",
+        rejectReasonLabel: "Begrundelse",
+        rejectReasonPlaceholder: "Fortæl, hvorfor guiden ikke skal ændres",
+        rejectCancel: "Annuller",
+        rejected: "Afvist. Afsenderen får besked.",
+        rejectFailed: "Kunne ikke afvise. Prøv igen.",
+        alreadyHandled: "En anden har allerede behandlet sagen.",
+        guideMissing: "Guiden kan ikke åbnes her. Den er slettet eller hører til et andet team.",
+        openBadge: "{count} åbne fejl og forslag"
       }
     },
     guideCard: {
@@ -2254,6 +2279,31 @@ const baseTranslations = {
         exportedToLibrarySuffix: "exported to the library",
         exportPartialPrefix: "exported,",
         exportPartialSuffix: "failed — see the console for details"
+      },
+      feedbackQueue: {
+        title: "Errors and suggestions for your guides ({count})",
+        description: "Readers have reported errors or suggested changes. Fix the guide, or reject with a reason.",
+        typeWrong: "Error",
+        typeUnclear: "Unclear",
+        typeSuggestion: "Suggestion",
+        step: "Step {step}",
+        quote: "Quote",
+        proposedText: "Proposed text",
+        reporter: "{name} ({team})",
+        inReview: "Being fixed",
+        fix: "Fix the guide",
+        reject: "Reject",
+        rejectTitle: "Reject the error report",
+        rejectSuggestionTitle: "Reject the suggestion",
+        rejectDescription: "{name} will see the reason.",
+        rejectReasonLabel: "Reason",
+        rejectReasonPlaceholder: "Explain why the guide should not change",
+        rejectCancel: "Cancel",
+        rejected: "Rejected. The reporter will be notified.",
+        rejectFailed: "Could not reject. Please try again.",
+        alreadyHandled: "Someone else has already handled this report.",
+        guideMissing: "The guide cannot be opened here. It was deleted or belongs to another team.",
+        openBadge: "{count} open errors and suggestions"
       }
     },
     guideCard: {

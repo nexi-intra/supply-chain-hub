@@ -572,6 +572,31 @@
       "exportedToLibrarySuffix": "exporterade till biblioteket",
       "exportPartialPrefix": "exporterade,",
       "exportPartialSuffix": "misslyckades — se konsolen för detaljer"
+    },
+    "feedbackQueue": {
+      "title": "Fel och förslag för dina guider ({count})",
+      "description": "Läsare har rapporterat fel eller föreslagit ändringar. Rätta guiden, eller avvisa med en motivering.",
+      "typeWrong": "Fel",
+      "typeUnclear": "Oklart",
+      "typeSuggestion": "Förslag",
+      "step": "Steg {step}",
+      "quote": "Citat",
+      "proposedText": "Föreslagen text",
+      "reporter": "{name} ({team})",
+      "inReview": "Åtgärdas",
+      "fix": "Rätta guiden",
+      "reject": "Avvisa",
+      "rejectTitle": "Avvisa felanmälan",
+      "rejectSuggestionTitle": "Avvisa förslaget",
+      "rejectDescription": "{name} får se motiveringen.",
+      "rejectReasonLabel": "Motivering",
+      "rejectReasonPlaceholder": "Berätta varför guiden inte ska ändras",
+      "rejectCancel": "Avbryt",
+      "rejected": "Avvisad. Avsändaren får besked.",
+      "rejectFailed": "Det gick inte att avvisa. Försök igen.",
+      "alreadyHandled": "Någon annan har redan hanterat ärendet.",
+      "guideMissing": "Guiden kan inte öppnas här. Den har tagits bort eller hör till ett annat team.",
+      "openBadge": "{count} öppna fel och förslag"
     }
   },
   "guideCard": {

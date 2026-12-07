@@ -140,3 +140,39 @@ export function feedbackErrorCode(error: unknown): string | null {
   const text = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
   return text.match(/\bFEEDBACK_[A-Z_]+/)?.[0] ?? null
 }
+
+export const REJECT_REASON_LIMIT = 500
+
+/** The check main makes on a reject reason: 1 to 500 characters once trimmed, without control or direction characters. */
+export function isValidRejectReason(reason: string): boolean {
+  const trimmed = reason.trim()
+  return trimmed.length > 0 && trimmed.length <= REJECT_REASON_LIMIT && !UNSAFE_TEXT.test(reason)
+}
+
+export interface FeedbackQueueGroup<T extends GuideFeedback = GuideFeedback> {
+  guideId: string
+  /** The title stored with the newest report, so a renamed or deleted guide still has a name. */
+  guideTitle: string
+  items: T[]
+}
+
+const createdTime = (item: GuideFeedback) => Date.parse(item.createdAt) || 0
+const queueRank = (item: GuideFeedback) => (item.status === 'open' ? 0 : 1)
+
+/** The open and in-review reports for one library, grouped by guide. Newest first, and in-review after open. */
+export function groupFeedbackForQueue<T extends GuideFeedback>(items: readonly T[], library: FeedbackLibrary): FeedbackQueueGroup<T>[] {
+  const byGuide = new Map<string, T[]>()
+  for (const item of items) {
+    if (item.library !== library || (item.status !== 'open' && item.status !== 'in-review')) continue
+    const list = byGuide.get(item.guideId)
+    if (list) list.push(item)
+    else byGuide.set(item.guideId, [item])
+  }
+  const groups = Array.from(byGuide, ([guideId, list]) => {
+    const sorted = [...list].sort((a, b) => queueRank(a) - queueRank(b) || createdTime(b) - createdTime(a))
+    const newest = list.reduce((latest, item) => (createdTime(item) > createdTime(latest) ? item : latest))
+    return { guideId, guideTitle: newest.guideTitle, items: sorted }
+  })
+  // The first item is the newest open one, or the newest in-review one when the guide has no open reports.
+  return groups.sort((a, b) => queueRank(a.items[0]) - queueRank(b.items[0]) || createdTime(b.items[0]) - createdTime(a.items[0]))
+}

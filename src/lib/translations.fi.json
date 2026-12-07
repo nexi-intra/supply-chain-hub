@@ -572,6 +572,31 @@
       "exportedToLibrarySuffix": "viedään kirjastoon",
       "exportPartialPrefix": "vienti,",
       "exportPartialSuffix": "Epäonnistui, katso lisätietoja konsolista"
+    },
+    "feedbackQueue": {
+      "title": "Virheet ja ehdotukset oppaisiin ({count})",
+      "description": "Lukijat ovat ilmoittaneet virheistä tai ehdottaneet muutoksia. Korjaa opas tai hylkää ilmoitus perustelun kanssa.",
+      "typeWrong": "Virhe",
+      "typeUnclear": "Epäselvä",
+      "typeSuggestion": "Ehdotus",
+      "step": "Vaihe {step}",
+      "quote": "Lainaus",
+      "proposedText": "Ehdotettu teksti",
+      "reporter": "{name} ({team})",
+      "inReview": "Korjauksessa",
+      "fix": "Korjaa opas",
+      "reject": "Hylkää",
+      "rejectTitle": "Hylkää virheilmoitus",
+      "rejectSuggestionTitle": "Hylkää ehdotus",
+      "rejectDescription": "{name} näkee perustelun.",
+      "rejectReasonLabel": "Perustelu",
+      "rejectReasonPlaceholder": "Kerro, miksi opasta ei pidä muuttaa",
+      "rejectCancel": "Peruuta",
+      "rejected": "Hylätty. Lähettäjä saa ilmoituksen.",
+      "rejectFailed": "Hylkääminen epäonnistui. Yritä uudelleen.",
+      "alreadyHandled": "Joku muu on jo käsitellyt tämän ilmoituksen.",
+      "guideMissing": "Opasta ei voi avata tässä. Se on poistettu tai kuuluu toiselle tiimille.",
+      "openBadge": "{count} avointa virhettä ja ehdotusta"
     }
   },
   "guideCard": {

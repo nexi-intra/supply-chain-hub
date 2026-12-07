@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Plus, MagnifyingGlass, Books, Brain, Gear, ArrowLeft, Timer, FolderOpen, FileArrowUp, Buildings, LockKey, Clock, CheckCircle, XCircle, Eye, ClipboardText, FileDashed, Trash, CaretDown, User, UsersThree } from '@phosphor-icons/react'
+import { Plus, MagnifyingGlass, Books, Brain, Gear, ArrowLeft, Timer, FolderOpen, FileArrowUp, Buildings, LockKey, Clock, CheckCircle, XCircle, Eye, ClipboardText, ChatCircleText, FileDashed, Trash, CaretDown, User, UsersThree } from '@phosphor-icons/react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Guide, GuideAccessRequest, type AccessScope } from '@/lib/types'
 import { libraryAccessState } from '@/lib/libraryAccess'
@@ -27,6 +27,7 @@ import type { GuideLinkEntry } from '@/lib/guideLinks'
 import { filterForeignGuides, grantedForeignGuides, ownLibraryGuides, type ForeignGuide } from '@/lib/libraryGuides'
 import { GuideViewer } from '@/components/GuideViewer'
 import { GuideReviewDashboard } from '@/components/GuideReviewDashboard'
+import { GuideFeedbackQueue } from '@/components/GuideFeedbackQueue'
 import { CategoryManager } from '@/components/CategoryManager'
 import { UserProfile } from '@/components/UserProfile'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -141,7 +142,9 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   const [viewTeamCode, setViewTeamCode] = useState<string | null>(null)
   // A proposal or archived version opened from "Review og kladder" is not the published guide, so it cannot be reported.
   const [viewIsReviewPreview, setViewIsReviewPreview] = useState(false)
-  const { access } = useHubNotifications()
+  const { access, feedback } = useHubNotifications()
+  // Open reports in this library the user may handle; shown as a badge on "Review og kladder".
+  const openFeedbackCount = feedback.toHandle.filter(item => item.library === kind && item.status === 'open').length
   const [otherTeamGuides, setOtherTeamGuides] = useState<Guide[]>([])
   // True once the team list has been read (or failed), so "Fra andre teams" knows whether to wait for it.
   const [teamsLoaded, setTeamsLoaded] = useState(() => !window.electronRegistry)
@@ -622,6 +625,16 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     }
     setEditGuide(guide)
     setDialogOpen(true)
+  }
+
+  // "Ret guiden" from the feedback queue, for now: opens the guide in the editor. Opgave 7 replaces it with the fix flow.
+  const handleFixGuideFromFeedback = (guideId: string) => {
+    const guide = myGuides.find((g) => g.id === guideId)
+    if (!guide) {
+      toast.error(t.guideLibrary.feedbackQueue.guideMissing)
+      return
+    }
+    handleEditGuide(guide)
   }
 
   const handleDeleteGuide = (id: string) => {
@@ -1199,6 +1212,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
                   <ClipboardText size={20} weight="duotone" />
                   <span className="hidden sm:inline">{workflowView === 'workflow' ? lt(language === 'da' ? 'Udgivne guides' : language === 'fi' ? 'Julkaistut oppaat' : language === 'sv' ? 'Publicerade guider' : 'Published guides') : (language === 'da' ? 'Review og kladder' : language === 'fi' ? 'Tarkistukset ja luonnokset' : language === 'sv' ? 'Granskningar och utkast' : 'Reviews and drafts')}</span>
                   {(isGuideReviewer ? pendingReviewCount : myOpenReviewCount) > 0 && <Badge variant="secondary">{isGuideReviewer ? pendingReviewCount : myOpenReviewCount}</Badge>}
+                  {openFeedbackCount > 0 && (
+                    <Badge variant="secondary" className="gap-1" title={t.guideLibrary.feedbackQueue.openBadge.replace('{count}', String(openFeedbackCount))} aria-label={t.guideLibrary.feedbackQueue.openBadge.replace('{count}', String(openFeedbackCount))}>
+                      <ChatCircleText size={12} weight="bold" aria-hidden="true" />{openFeedbackCount}
+                    </Badge>
+                  )}
                 </Button>
                 <Button
                   variant="outline"
@@ -1381,23 +1399,26 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
         )}
 
         {workflowView === 'workflow' ? (
-          <GuideReviewDashboard
-            key={isGuideReviewer ? 'reviewer-workflow' : 'user-workflow'}
-            requests={reviewRequests || []}
-            archivedGuides={archivedGuides || []}
-            userEmail={userEmail}
-            isReviewer={isGuideReviewer}
-            isManager={isManager}
-            onEditRequest={(request, asReviewer) => void runReviewAction(`edit:${request.id}`, () => handleEditReviewRequest(request, asReviewer))}
-            onPreview={guide => handleViewGuide(guide, true)}
-            onApprove={(request) => void runReviewAction(`approve:${request.id}`, () => handleApproveReview(request))}
-            onReturn={(request, comment) => void runReviewAction(`return:${request.id}`, () => handleReturnReview(request, comment))}
-            onWithdraw={(request) => void runReviewAction(`withdraw:${request.id}`, () => handleWithdrawReview(request))}
-            onDiscard={(request) => void runReviewAction(`discard:${request.id}`, () => handleDiscardReview(request))}
-            onClaim={(request) => void runReviewAction(`claim:${request.id}`, () => handleClaimReview(request))}
-            onRestore={(entry) => void runReviewAction(`restore:${entry.id}`, () => handleRestoreArchived(entry))}
-            busyKey={reviewBusyKey}
-          />
+          <>
+            <GuideFeedbackQueue onFixGuide={handleFixGuideFromFeedback} />
+            <GuideReviewDashboard
+              key={isGuideReviewer ? 'reviewer-workflow' : 'user-workflow'}
+              requests={reviewRequests || []}
+              archivedGuides={archivedGuides || []}
+              userEmail={userEmail}
+              isReviewer={isGuideReviewer}
+              isManager={isManager}
+              onEditRequest={(request, asReviewer) => void runReviewAction(`edit:${request.id}`, () => handleEditReviewRequest(request, asReviewer))}
+              onPreview={guide => handleViewGuide(guide, true)}
+              onApprove={(request) => void runReviewAction(`approve:${request.id}`, () => handleApproveReview(request))}
+              onReturn={(request, comment) => void runReviewAction(`return:${request.id}`, () => handleReturnReview(request, comment))}
+              onWithdraw={(request) => void runReviewAction(`withdraw:${request.id}`, () => handleWithdrawReview(request))}
+              onDiscard={(request) => void runReviewAction(`discard:${request.id}`, () => handleDiscardReview(request))}
+              onClaim={(request) => void runReviewAction(`claim:${request.id}`, () => handleClaimReview(request))}
+              onRestore={(entry) => void runReviewAction(`restore:${entry.id}`, () => handleRestoreArchived(entry))}
+              busyKey={reviewBusyKey}
+            />
+          </>
         ) : filteredGuides.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
