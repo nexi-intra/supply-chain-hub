@@ -6,7 +6,7 @@ const EMAIL_ROOT_LISTS = new Set(['guide-admin-emails'])
 const KEYED_ROOTS = new Set(['home-office-patterns', 'user-settings', 'client-versions', 'force-update-requests', 'guide-review-notice-log'])
 const PERSONAL_PREFIXES = ['app-language-', 'user-theme-', 'user-christmas-', 'hub-dashboard-', 'announcements-dismissed-', 'seen-vacation-requests-', 'hub-notifications-dismissed-', 'link-favorites-']
 // Extra identity fields that only hold emails inside one specific shared record.
-const KEY_EMAIL_FIELDS = { 'improvement-cases': ['invitedBy'], 'multiplayer-index': ['actorEmail', 'turn', 'winner', 'opponentEmail'], 'high-fives': ['senderEmail', 'actorEmail'], 'link-library': ['by', 'resolvedBy', 'actorEmail'] }
+const KEY_EMAIL_FIELDS = { 'improvement-cases': ['invitedBy'], 'multiplayer-index': ['actorEmail', 'turn', 'winner', 'opponentEmail'], 'high-fives': ['senderEmail', 'actorEmail'], 'link-library': ['by', 'resolvedBy', 'actorEmail'], 'guide-feedback': ['reporterEmail', 'resolvedBy', 'actorEmail'] }
 function conflict() { const error = new Error('ACCOUNT_MIGRATION_CONFLICT'); error.code = 'ACCOUNT_MIGRATION_CONFLICT'; throw error }
 function personalKey(key, oldEmail, newEmail) {
   for (const prefix of PERSONAL_PREFIXES) {

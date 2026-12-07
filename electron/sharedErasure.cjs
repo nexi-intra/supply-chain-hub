@@ -43,7 +43,7 @@ async function rewrite(store, key, transform) {
 
 async function eraseSharedUserData({ shared, games }, rawEmail, fullName) {
   const email = String(rawEmail || '').trim().toLowerCase()
-  const result = { highFives: false, improvements: false, links: false, multiplayer: false, games: 0 }
+  const result = { highFives: false, improvements: false, links: false, feedback: false, multiplayer: false, games: 0 }
   if (!email) return result
   const alias = aliasFor(email)
   const same = value => String(value || '').trim().toLowerCase() === email
@@ -61,6 +61,8 @@ async function eraseSharedUserData({ shared, games }, rawEmail, fullName) {
 
   // Links stay for the team; who created, suggested or reported them becomes "Slettet bruger".
   result.links = await rewrite(shared, 'link-library', library => pseudonymise(library, email, fullName, alias))
+  // Guide reports stay with the guide owners; reporter and resolver (also a reviewer copied into resolvedBy) become "Slettet bruger".
+  result.feedback = await rewrite(shared, 'guide-feedback', feedback => pseudonymise(feedback, email, fullName, alias))
 
   result.multiplayer = await rewrite(shared, 'multiplayer-index', index => {
     const next = pseudonymise(index, email, fullName, alias)

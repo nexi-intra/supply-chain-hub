@@ -69,6 +69,7 @@ const { createAuthService, loadDeviceSecret } = require('./authService.cjs')
 const { createAccountService } = require('./accountService.cjs')
 const { createImprovementsService } = require('./improvements.cjs')
 const { createLinksService } = require('./links.cjs')
+const { createGuideFeedbackService, KEY: GUIDE_FEEDBACK_KEY } = require('./guideFeedback.cjs')
 const { createImprovementsDirectory } = require('./improvementsDirectory.cjs')
 const { createMultiplayerService } = require('./multiplayer.cjs')
 const { createHighFivesService } = require('./highFives.cjs')
@@ -334,6 +335,7 @@ function createDebouncedBroadcast(delayMs = 100) {
         if (pendingKeys.has('improvement-cases')) broadcast('improvements:changed')
         if (pendingKeys.has('high-fives')) broadcast('highFives:changed')
         if (pendingKeys.has('link-library')) broadcast('links:changed')
+        if (pendingKeys.has(GUIDE_FEEDBACK_KEY)) broadcast('guide-feedback:changed')
         if ([...pendingKeys].some(key => key.startsWith('nisse-finds-'))) broadcast('nisse:changed')
         if (pendingKeys.has('multiplayer-index')) multiplayerHooks.indexChangedOnDisk()
         pendingKeys.clear()
@@ -1058,6 +1060,23 @@ app.whenReady().then(() => {
   ipcMain.handle('links:snapshot', async event => links.snapshot((await sharedActor(event))))
   ipcMain.handle('links:command', async (event, input) => links.command((await sharedActor(event)), input))
   ipcMain.handle('links:open', async (event, linkId) => links.open((await sharedActor(event)), linkId))
+  // Guide feedback needs the full auth actor (home role, teams): sharedActor rewrites the role.
+  let guideFeedbackStore = null
+  const guideFeedbackStoreFor = () => {
+    if (storageStartedDisconnected || !storageConnected) throw Object.assign(new Error('FEEDBACK_UNAVAILABLE'), { code: 'FEEDBACK_UNAVAILABLE' })
+    const directory = path.join(platformRoot, '_shared')
+    if (!guideFeedbackStore || guideFeedbackStore.dataDir !== directory) guideFeedbackStore = createSharedStore(directory)
+    return guideFeedbackStore
+  }
+  const guideFeedback = createGuideFeedbackService({
+    getStore: guideFeedbackStoreFor,
+    readTeamKey: (folderName, key) => storeFor(registeredTeamDir(platformRoot, registry.listTeams(platformRoot), folderName).directory).getAsync(key, { skipCache: true }),
+    readSharedKey: key => guideFeedbackStoreFor().getAsync(key, { skipCache: true }),
+    listTeams: () => registry.listTeams(platformRoot),
+    onChanged: () => broadcast('guide-feedback:changed'),
+  })
+  ipcMain.handle('guide-feedback:snapshot', async event => guideFeedback.snapshot(await authService.currentAsync(event.sender.id)))
+  ipcMain.handle('guide-feedback:command', async (event, input) => guideFeedback.command(await authService.currentAsync(event.sender.id), input))
   // Warehouse Management (Optælling) for TCD and TRR: the open hub is the team, data in "<team>\lagerstyring".
   const warehouseTeamDir = team => registeredWarehouseTeamDir(platformRoot, registry.listTeams(platformRoot), team).directory
   warehouse = registerWarehouse({
@@ -1175,7 +1194,7 @@ app.whenReady().then(() => {
     if (isPrivateKey(key)) throw Object.assign(new Error('AUTH_FORBIDDEN'), { code: 'AUTH_FORBIDDEN' })
     return (await kvTarget(key, event)).deleteAsync(key)
   })
-  ipcMain.handle('kv:keys', async () => (await store.keysAsync()).filter(key => !key.startsWith('__') && !key.startsWith('account-') && key !== 'active-sessions' && key !== 'improvement-cases' && key !== 'multiplayer-index' && key !== 'high-fives' && key !== 'link-library'))
+  ipcMain.handle('kv:keys', async () => (await store.keysAsync()).filter(key => !key.startsWith('__') && !key.startsWith('account-') && key !== 'active-sessions' && key !== 'improvement-cases' && key !== 'multiplayer-index' && key !== 'high-fives' && key !== 'link-library' && key !== GUIDE_FEEDBACK_KEY))
   ipcMain.handle('backup:export', () => exportBackup(createStore(store.dataDir)))
   // Atomar array-opdatering under fil-lås; broadcast med det samme så dette
   // vindues useKV-abonnenter opdaterer uden at vente på 2s-polleren.
@@ -1210,7 +1229,7 @@ app.whenReady().then(() => {
       await registry.forgetUserAsync(platformRoot, wanted)
       console.log(`TCD Hub: fælles data for slettet bruger anonymiseret (${shared.games} spil)`)
       multiplayerHooks.usersChanged?.()
-      for (const channel of ['multiplayer:changed', 'improvements:changed', 'highFives:changed', 'links:changed']) broadcast(channel)
+      for (const channel of ['multiplayer:changed', 'improvements:changed', 'highFives:changed', 'links:changed', 'guide-feedback:changed']) broadcast(channel)
     } catch (error) {
       console.warn('TCD Hub: kunne ikke fjerne data for slettet bruger:', error?.message || error)
     }
@@ -1745,7 +1764,7 @@ const CLOSE_WHILE_SAVING_MAX_MS = 3 * 60 * 1000
 let uiLanguage = 'da'
 // IPC-kanaler der kan skrive brugerdata. En skrivning der stadig er i auth-tjek
 // har endnu ikke registreret sig i whenWritesSettled, så den skal ventes ud først.
-const QUIT_WRITE_CHANNEL_PREFIXES = ['ipc:kv:', 'ipc:multiplayer:', 'ipc:improvements:', 'ipc:highFives:', 'ipc:links:', 'ipc:nisse:', 'ipc:warehouse:', 'ipc:registry:', 'ipc:auth:', 'ipc:assistant:record']
+const QUIT_WRITE_CHANNEL_PREFIXES = ['ipc:kv:', 'ipc:multiplayer:', 'ipc:improvements:', 'ipc:highFives:', 'ipc:links:', 'ipc:guide-feedback:', 'ipc:nisse:', 'ipc:warehouse:', 'ipc:registry:', 'ipc:auth:', 'ipc:assistant:record']
 const isQuitWriteChannel = label => QUIT_WRITE_CHANNEL_PREFIXES.some(prefix => label.startsWith(prefix))
 let quitFlushed = false
 app.on('before-quit', event => {

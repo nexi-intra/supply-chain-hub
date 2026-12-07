@@ -44,6 +44,26 @@ test('high-fives state cannot be bypassed through generic KV, including creator'
     await assert.rejects(f.register('kv:get-many')(['guides', 'high-fives']), code('AUTH_FORBIDDEN'))
   }
 })
+test('securedIpc denies kv access to guide-feedback', async () => {
+  const f = fixture()
+  for (const role of ['user', 'manager', 'creator']) {
+    f.actor({ role })
+    for (const channel of ['kv:get', 'kv:set', 'kv:update', 'kv:delete']) {
+      await assert.rejects(f.register(channel)('guide-feedback', []), code('AUTH_FORBIDDEN'))
+    }
+    await assert.rejects(f.register('kv:get-many')(['guides', 'guide-feedback']), code('AUTH_FORBIDDEN'))
+  }
+})
+test('guide feedback commands use the account write gate and reference check while the snapshot stays ungated', async () => {
+  let gated = false
+  let checked = null
+  const accounts = { context: () => null, assertReferences(key, value) { assert.ok(gated); checked = [key, value] }, async runWriteAsync(callback) { gated = true; try { return await callback() } finally { gated = false } } }
+  const f = fixture(accounts)
+  const input = { type: 'reject', feedbackId: 'f1', reason: 'Not a mistake' }
+  assert.equal(await f.register('guide-feedback:command', () => { assert.ok(gated); return 'committed' })(input), 'committed')
+  assert.deepEqual(checked, ['guide-feedback', input])
+  assert.equal(await f.register('guide-feedback:snapshot', () => { assert.equal(gated, false); return 'snapshot' })(), 'snapshot')
+})
 test('high-five commands use the account write gate and reference check while the snapshot stays ungated', async () => {
   let gated = false
   let checked = null

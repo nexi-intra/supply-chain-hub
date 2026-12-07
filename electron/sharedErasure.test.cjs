@@ -56,7 +56,7 @@ test('games keep their history under a pseudonym and stay readable for the oppon
   assert.ok(snapshot.games.some(entry => entry.id === challenged.entry.id))
   assert.ok(snapshot.games.some(entry => entry.id === other.entry.id))
   await f.multiplayer.game(bo, challenged.entry.id)
-  assert.deepEqual(await eraseSharedUserData(f, 'anna@example.test', 'Anna Andersen'), { highFives: false, improvements: false, links: false, multiplayer: false, games: 0 })
+  assert.deepEqual(await eraseSharedUserData(f, 'anna@example.test', 'Anna Andersen'), { highFives: false, improvements: false, links: false, feedback: false, multiplayer: false, games: 0 })
 })
 
 test('high-fives to and from the person are removed; improvement cases are pseudonymised', async t => {
@@ -85,4 +85,32 @@ test('high-fives to and from the person are removed; improvement cases are pseud
   assert.deepEqual(item.notifications.map(note => note.id), ['n2'])
   assert.equal(item.notifications[0].message, `${DELETED_NAME} invited you as owner`)
   assert.equal(item.title, 'Bedre paller')
+})
+
+test('eraseSharedUserData pseudonymises reporter and resolver in guide-feedback', async t => {
+  const f = await fixture(t)
+  const report = (id, reporterEmail, reporterName, fields = {}) => ({ id, library: 'guides', ownerTeamCode: 'OPS', guideId: 'g1', guideTitle: 'Pakning', type: 'wrong', comment: 'Trin 2 er forkert', reporterEmail, reporterName, reporterTeamCode: 'SC', createdAt: '2026-10-01T12:00:00.000Z', status: 'open', ...fields })
+  f.shared.set('guide-feedback', {
+    items: [
+      report('f1', 'anna@example.test', 'Anna Andersen'),
+      // A review approved by Anna copies her e-mail into resolvedBy on Bo's report.
+      report('f2', 'bo@example.test', 'Bo Bertelsen', { status: 'fixed', resolvedBy: 'ANNA@example.test', resolvedAt: '2026-10-02T12:00:00.000Z' }),
+      report('f3', 'cara@example.test', 'Cara Christensen'),
+    ],
+    operations: [{ id: 'o1', actorEmail: 'anna@example.test', fingerprint: 'a'.repeat(64), at: '2026-10-01T12:00:00.000Z', feedbackId: 'f1' }, { id: 'o2', actorEmail: 'cara@example.test', fingerprint: 'b'.repeat(64), at: '2026-10-01T12:00:00.000Z', feedbackId: 'f3' }],
+  })
+  const result = await eraseSharedUserData(f, 'anna@example.test', 'Anna Andersen')
+  assert.equal(result.feedback, true)
+  const alias = aliasFor('anna@example.test')
+  const data = f.shared.get('guide-feedback', { skipCache: true })
+  const [own, resolved, other] = data.items
+  assert.equal(own.reporterEmail, alias)
+  assert.equal(own.reporterName, DELETED_NAME)
+  assert.equal(own.comment, 'Trin 2 er forkert')
+  assert.equal(resolved.resolvedBy, alias)
+  assert.equal(resolved.reporterEmail, 'bo@example.test')
+  assert.deepEqual(other, report('f3', 'cara@example.test', 'Cara Christensen'))
+  assert.deepEqual(data.operations.map(operation => operation.actorEmail), [alias, 'cara@example.test'])
+  assert.ok(!JSON.stringify(data).toLowerCase().includes('anna@example.test'))
+  assert.equal((await eraseSharedUserData(f, 'anna@example.test', 'Anna Andersen')).feedback, false)
 })

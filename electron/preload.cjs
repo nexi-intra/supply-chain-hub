@@ -333,6 +333,15 @@ contextBridge.exposeInMainWorld('electronLinks', {
     return () => ipcRenderer.removeListener('links:changed', listener)
   },
 })
+contextBridge.exposeInMainWorld('electronGuideFeedback', {
+  snapshot: () => ipcRenderer.invoke('guide-feedback:snapshot'),
+  command: command => ipcRenderer.invoke('guide-feedback:command', command),
+  onChanged: callback => {
+    const listener = () => callback()
+    ipcRenderer.on('guide-feedback:changed', listener)
+    return () => ipcRenderer.removeListener('guide-feedback:changed', listener)
+  },
+})
 contextBridge.exposeInMainWorld('electronDesktopNotifications', {
   notify: request => ipcRenderer.invoke('notifications:desktop', request),
   isEnabled: () => ipcRenderer.invoke('notifications:desktop-enabled'),

@@ -22,7 +22,7 @@ function createSecuredIpc(native, { auth, trusted, currentFolder, listTeams, acc
       if (channel === 'updates:install' && args[0] === undefined) return listener(event, ...args)
       if (channel.startsWith('kv:') && ['kv:get', 'kv:get-many', 'kv:set', 'kv:delete', 'kv:update'].includes(channel)) {
         const keys = channel === 'kv:get-many' ? args[0] : [args[0]]
-        if (!Array.isArray(keys) || !keys.length || keys.length > 100 || keys.some(key => typeof key !== 'string' || !key || key.length > 512 || key.startsWith('__') || key.startsWith('account-') || key === 'active-sessions' || key === 'improvement-cases' || key === 'multiplayer-index' || key === 'high-fives' || key === 'link-library')) denied()
+        if (!Array.isArray(keys) || !keys.length || keys.length > 100 || keys.some(key => typeof key !== 'string' || !key || key.length > 512 || key.startsWith('__') || key.startsWith('account-') || key === 'active-sessions' || key === 'improvement-cases' || key === 'multiplayer-index' || key === 'high-fives' || key === 'link-library' || key === 'guide-feedback')) denied()
         if (keys.every(key => GUEST_KEYS.has(key))) return listener(event, ...args)
       }
       if (PUBLIC_CHANNELS.has(channel)) return listener(event, ...args)
@@ -76,6 +76,7 @@ function createSecuredIpc(native, { auth, trusted, currentFolder, listTeams, acc
         if (channel === 'multiplayer:command') accountService?.assertReferences('multiplayer-index', args[0])
         if (channel === 'highFives:command') accountService?.assertReferences('high-fives', args[0])
         if (channel === 'links:command') accountService?.assertReferences('link-library', args[0])
+        if (channel === 'guide-feedback:command') accountService?.assertReferences('guide-feedback', args[0])
         if (WRITES.has(channel) && !emailRename) {
           accountService?.assertReferences(args[0], args[1])
           if (args[0] === 'users' && args[1]?.op === 'setField') accountService?.assertAvailable(args[1].field)
@@ -86,7 +87,7 @@ function createSecuredIpc(native, { auth, trusted, currentFolder, listTeams, acc
       // Brugere har rapporteret gemninger der tog 2-5 minutter. Uden maaling kan
       // vi kun gaette paa hvad der brugte tiden. Logges kun naar det er galt, saa
       // den normale drift (~1 s) forbliver stille.
-      const domainWrite = channel === 'improvements:command' || channel === 'multiplayer:command' || channel === 'highFives:command' || channel === 'links:command'
+      const domainWrite = channel === 'improvements:command' || channel === 'multiplayer:command' || channel === 'highFives:command' || channel === 'links:command' || channel === 'guide-feedback:command'
       const writeStartedAt = WRITES.has(channel) || domainWrite ? Date.now() : 0
       const checksReferences = WRITES.has(channel) || domainWrite || channel === 'registry:assign-user'
       if (checksReferences && !emailRename && typeof accountService?.prepareReferenceChecksAsync === 'function') await accountService.prepareReferenceChecksAsync()
