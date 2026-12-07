@@ -9,7 +9,9 @@ import { MULTIPLAYER_LABELS } from './multiplayerLabels'
 import { multiplayerActorName, multiplayerNotificationGameType, multiplayerNotificationTarget } from './multiplayerNotifications'
 import type { PersonalTodo } from './personalTodos'
 import { todoDueStatus } from './todoDueDates'
-import type { BirthdayEntry, Email, VacationEntry } from './types'
+import type { BirthdayEntry, Email, GuideAccessRequest, VacationEntry } from './types'
+import { isActiveAccessRow } from './libraryAccess'
+import type { LibraryKind } from './libraryConfig'
 import type { LinksSnapshot } from './links'
 import { danishTime, type NisseFind } from './nisse'
 import type { Project } from '@/views/ProjectBoard'
@@ -27,8 +29,7 @@ export interface NotebookNotification {
 }
 
 export type HubNotificationKind =
-  | 'email' | 'note' | 'improvement' | 'multiplayer' | 'high-five' | 'vacation' | 'guide' | 'guide-review' | 'birthday' | 'todo' | 'link' | 'nisse' | 'count'
-
+  | 'email' | 'note' | 'improvement' | 'multiplayer' | 'high-five' | 'vacation' | 'guide' | 'guide-review' | 'birthday' | 'todo' |   'link' | 'nisse' | 'count' | 'access'
 /** How a module learns that its notification was read, when the module keeps its own read state. */
 export type HubNotificationAck =
   | { source: 'improvement'; caseId: string; notificationId: string }
@@ -86,6 +87,10 @@ export interface HubNotificationInput {
   nisseFinds?: readonly NisseFind[]
   /** Optælling: join requests, materials sent for approval and the answers, for this user (Lagerstyring hubs only). */
   countNotifications?: readonly CountNotice[]
+  /** The active team's guide and article access requests (used for managers only). */
+  accessRequests?: { guides: readonly GuideAccessRequest[]; knowledge: readonly GuideAccessRequest[] }
+  /** Access requests in other teams' libraries, with the team that owns them; only the user's own are shown. */
+  myAccessDecisions?: ReadonlyArray<{ kind: LibraryKind; teamCode: string; request: GuideAccessRequest }>
 }
 
 /** Local text per language; sv is always present wherever fi is. */
@@ -230,6 +235,58 @@ export function buildHubNotificationItems(input: HubNotificationInput): HubNotif
         target: { view: 'manager', params: { tab: 'vacation-requests' } },
       })
     }
+
+    for (const kind of ['guides', 'knowledge'] as const) {
+      for (const request of (input.accessRequests?.[kind] || []).filter(entry => entry.status === 'pending')) {
+        const name = request.requestingUserName || request.requestingUserEmail
+        const team = request.requestingTeamCode
+        const who = request.scope === 'team'
+          ? pick(language, { da: `Hele ${team}, sendt af ${name}`, en: `All of ${team}, sent by ${name}`, fi: `Koko ${team}, lähettäjä ${name}`, sv: `Hela ${team}, skickat av ${name}` })
+          : name
+        result.push({
+          id: `access-request-${kind}-${request.id}`,
+          kind: 'access',
+          iconColor: 'text-amber-600',
+          title: kind === 'knowledge'
+            ? pick(language, { da: 'Anmodning om adgang til en artikel', en: 'Request for access to an article', fi: 'Pyyntö päästä artikkeliin', sv: 'Begäran om åtkomst till en artikel' })
+            : pick(language, { da: 'Anmodning om adgang til en guide', en: 'Request for access to a guide', fi: 'Pyyntö päästä oppaaseen', sv: 'Begäran om åtkomst till en guide' }),
+          subtitle: `${request.guideTitle} · ${who}`,
+          timestamp: Date.parse(request.requestedAt) || now,
+          target: { view: 'manager', params: { tab: 'guide-access' } },
+        })
+      }
+    }
+  }
+
+  // Decisions on the user's own access requests (personal or team) from the last 14 days, like links.
+  const me = userEmail.trim().toLowerCase()
+  for (const { kind, teamCode, request } of input.myAccessDecisions || []) {
+    const { status } = request
+    if (status !== 'approved' && status !== 'rejected' && status !== 'revoked') continue
+    if (String(request.requestingUserEmail || '').trim().toLowerCase() !== me) continue
+    const decidedAt = Date.parse((status === 'revoked' ? request.revokedAt : request.reviewedAt) || '')
+    if (!Number.isFinite(decidedAt) || now - decidedAt >= 14 * 24 * 3600 * 1000) continue
+    if (status === 'approved' && !isActiveAccessRow(request, now)) continue
+    const title = `«${request.guideTitle}»`
+    const view = kind === 'knowledge' ? 'knowledge' : 'guides'
+    const library = kind === 'knowledge'
+      ? 'Knowledge Base'
+      : pick(language, { da: 'Guide Bibliotek', en: 'Guide Library', fi: 'Opaskirjasto', sv: 'Guidebibliotek' })
+    result.push({
+      id: `access-decided-${request.id}-${status}`,
+      kind: 'access',
+      iconColor: status === 'approved' ? 'text-ok' : 'text-destructive',
+      title: status === 'approved'
+        ? request.scope === 'team'
+          ? pick(language, { da: `Dit team har fået adgang til ${title}`, en: `Your team now has access to ${title}`, fi: `Tiimisi sai pääsyn kohteeseen ${title}`, sv: `Ditt team har fått åtkomst till ${title}` })
+          : pick(language, { da: `Du har fået adgang til ${title}`, en: `You now have access to ${title}`, fi: `Sait pääsyn kohteeseen ${title}`, sv: `Du har fått åtkomst till ${title}` })
+        : status === 'rejected'
+          ? pick(language, { da: `Din anmodning om ${title} blev afvist`, en: `Your request for ${title} was rejected`, fi: `Pyyntösi kohteeseen ${title} hylättiin`, sv: `Din begäran om ${title} avvisades` })
+          : pick(language, { da: `Adgangen til ${title} er fjernet`, en: `Access to ${title} was removed`, fi: `Pääsy kohteeseen ${title} poistettiin`, sv: `Åtkomsten till ${title} har tagits bort` }),
+      subtitle: `${library} · ${teamCode}`,
+      timestamp: decidedAt,
+      target: status === 'approved' ? { view, params: { itemId: request.guideId } } : { view },
+    })
   }
 
   for (const g of (input.guides || []).filter(guide => getReviewStatus(guide, now) === 'overdue')) {
