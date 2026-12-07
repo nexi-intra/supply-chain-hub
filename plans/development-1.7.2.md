@@ -28,7 +28,8 @@ Oprettet: 2026-12-03. Ingen build til udgivelse, release eller push uden godkend
 
 Fyldes ud, efterhånden som Jacob kommer med forslag og rettelser.
 
-- [ ] (tom)
+- [ ] Guide-adgang på tværs af teams: permanent adgang til den fjernes, notifikationer til manager og ansøger, team-anmodninger og "Fra andre teams". Design: `plans/guide-adgang-1.7.2-design.md`. Plan: `plans/guide-adgang-1.7.2-plan.md`.
+- [ ] Forslag til ændringer og fejlrapporter i guides (fx en sætning der ikke giver mening). Ikke brainstormet endnu, tages efter guide-adgang.
 
 ## Fase 3 - åbne punkter fra 1.7.0 og 1.7.1
 
