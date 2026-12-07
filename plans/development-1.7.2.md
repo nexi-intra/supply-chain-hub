@@ -28,7 +28,10 @@ Oprettet: 2026-12-03. Ingen build til udgivelse, release eller push uden godkend
 
 Fyldes ud, efterhånden som Jacob kommer med forslag og rettelser.
 
-- [ ] Guide-adgang på tværs af teams: permanent adgang til den fjernes, notifikationer til manager og ansøger, team-anmodninger og "Fra andre teams". Design: `plans/guide-adgang-1.7.2-design.md`. Plan: `plans/guide-adgang-1.7.2-plan.md`.
+- [x] Guide-adgang på tværs af teams: permanent adgang til den fjernes, notifikationer til manager og ansøger, team-anmodninger og "Fra andre teams". Design: `plans/guide-adgang-1.7.2-design.md`. Plan: `plans/guide-adgang-1.7.2-plan.md`.
+  - Bygget 07.12 i 10 opgaver med review pr. opgave og en samlet review. tsc 0 fejl, node 1341/1341, vitest 1961 bestået.
+  - Hovedårsagen til "det virker ikke": i det andet teams fane blev guidefremviseren aldrig vist (den lå efter et tidligt `return`), så "Se guide" gjorde ingenting. Derudover udløb adgangen efter 2 døgn, og ingen fik notifikationer.
+  - Mangler: afprøvning i hånden med to brugere, side om side med 1.7.0 og Huberts `guide-access`-vejledning (se planens fase 4).
 - [ ] Forslag til ændringer og fejlrapporter i guides (fx en sætning der ikke giver mening). Ikke brainstormet endnu, tages efter guide-adgang.
 
 ## Fase 3 - åbne punkter fra 1.7.0 og 1.7.1

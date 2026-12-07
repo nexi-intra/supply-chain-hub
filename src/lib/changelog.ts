@@ -8,6 +8,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.7.2',
+    items: [
+      'Guide Bibliotek og Knowledge Base: "Se guide" i et andet teams fane åbner nu guiden, og billeder og Word-filer hentes fra det rigtige team',
+      'Adgang til en guide i et andet team gælder nu, indtil en manager fjerner den, i stedet for kun 2 dage. Managere kan se, hvem der har adgang, under "Har adgang" i Manager Panel',
+      'Du kan søge om adgang for hele dit team, og guides du har adgang til, står under "Fra andre teams" i dit eget bibliotek',
+      'Notifikationer: managere får besked, når nogen søger om adgang, og du får besked, når din anmodning er godkendt, afvist eller adgangen er fjernet',
+    ],
+  },
+  {
     version: '1.7.1',
     items: [
       'Hubert: ord i Word-guides, der var adskilt af et tabulatortegn eller et linjeskift, blev skrevet sammen i Huberts søgning. Nu står de hver for sig, så Hubert finder dem',
