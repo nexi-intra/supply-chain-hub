@@ -62,6 +62,12 @@ describe('guide-link grants', () => {
   it('does not revive an earlier approval after a later rejection', () => {
     expect(hasGuideLinkAccess([grant, { ...grant, status: 'rejected', requestedAt: '2026-09-20T00:00:00Z' }], grant.guideId, grant.requestingUserEmail, 'TCD', now)).toBe(false)
   })
+
+  it('team approval grants link access', () => {
+    const teamGrant = { ...grant, scope: 'team', requestingUserEmail: 'colleague@example.test' }
+    expect(hasGuideLinkAccess([teamGrant], grant.guideId, 'USER@example.test', 'TCD', now)).toBe(true)
+    expect(hasGuideLinkAccess([teamGrant], grant.guideId, 'USER@example.test', 'TRR', now)).toBe(false)
+  })
 })
 
 describe('collectGuideLinks', () => {

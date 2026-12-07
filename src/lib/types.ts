@@ -17,13 +17,17 @@ export interface ChatMessage {
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected'
 export type VacationStatus = ApprovalStatus
+/** Adgangsanmodningens spor: personlig (`'user'`, også når feltet mangler) eller hele hjemmeteamet. */
+export type AccessScope = 'user' | 'team'
+export type AccessRequestStatus = ApprovalStatus | 'revoked'
 
 /**
  * KV: 'guide-access-requests' — gemt i den EJENDE teams egen store (så deres manager ser
  * anmodningen som en helt normal del af deres eget team, uden ekstra tværgående mekanik).
  * Skrevet af den ANMODENDE bruger via den ephemere registry:submit-guide-access-request-IPC
  * (samme mønster som registry:read-team-key, se plans/supply-chain-hub-multitenancy.md Fase 8).
- * Godkendelse giver 2 dages adgang (`expiresAt`).
+ * Godkendelse giver varig adgang (ingen `expiresAt`); ældre rækker med `expiresAt` udløber fortsat.
+ * Adgangen ophører, når en nyere række på samme spor afviser eller fjerner den (`'revoked'`).
  */
 export interface GuideAccessRequest {
   id: string
@@ -32,11 +36,14 @@ export interface GuideAccessRequest {
   requestingTeamCode: string
   requestingUserEmail: string
   requestingUserName: string
-  status: ApprovalStatus
+  status: AccessRequestStatus
   requestedAt: string
+  scope?: AccessScope
   reviewedBy?: string
   reviewedAt?: string
   expiresAt?: string
+  revokedBy?: string
+  revokedAt?: string
 }
 
 /** Bruger som gemt i KV-nøglen 'users' (Record<email, StoredUser>). */
