@@ -160,6 +160,8 @@ export interface GuideReviewRequest {
   reviewerEditedAt?: number
   reviewedBy?: string
   reviewedAt?: number
+  /** Guide feedback this revision fixes (1.7.2); `mark-fixed` is sent for each when the request is approved. 1.7.0 keeps it untouched. */
+  feedbackIds?: string[]
 }
 
 /** KV: `archived-guides`. Sletning er reversibel og beholder versionshistorikken. */

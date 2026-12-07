@@ -12,6 +12,7 @@ import { todoDueStatus } from './todoDueDates'
 import type { BirthdayEntry, Email, GuideAccessRequest, VacationEntry } from './types'
 import { isActiveAccessRow } from './libraryAccess'
 import type { LibraryKind } from './libraryConfig'
+import type { GuideFeedback, HandledGuideFeedback } from './guideFeedback'
 import type { LinksSnapshot } from './links'
 import { danishTime, type NisseFind } from './nisse'
 import type { Project } from '@/views/ProjectBoard'
@@ -29,7 +30,7 @@ export interface NotebookNotification {
 }
 
 export type HubNotificationKind =
-  | 'email' | 'note' | 'improvement' | 'multiplayer' | 'high-five' | 'vacation' | 'guide' | 'guide-review' | 'birthday' | 'todo' |   'link' | 'nisse' | 'count' | 'access'
+  | 'email' | 'note' | 'improvement' | 'multiplayer' | 'high-five' | 'vacation' | 'guide' | 'guide-review' | 'birthday' | 'todo' |   'link' | 'nisse' | 'count' | 'access' | 'feedback'
 /** How a module learns that its notification was read, when the module keeps its own read state. */
 export type HubNotificationAck =
   | { source: 'improvement'; caseId: string; notificationId: string }
@@ -91,6 +92,8 @@ export interface HubNotificationInput {
   accessRequests?: { guides: readonly GuideAccessRequest[]; knowledge: readonly GuideAccessRequest[] }
   /** Access requests in other teams' libraries, with the team that owns them; only the user's own are shown. */
   myAccessDecisions?: ReadonlyArray<{ kind: LibraryKind; teamCode: string; request: GuideAccessRequest }>
+  /** Guide feedback: reports the user may handle, and the user's own reports. */
+  guideFeedback?: { toHandle: readonly HandledGuideFeedback[]; mine: readonly GuideFeedback[] }
 }
 
 /** Local text per language; sv is always present wherever fi is. */
@@ -286,6 +289,56 @@ export function buildHubNotificationItems(input: HubNotificationInput): HubNotif
       subtitle: `${library} · ${teamCode}`,
       timestamp: decidedAt,
       target: status === 'approved' ? { view, params: { itemId: request.guideId } } : { view },
+    })
+  }
+
+  // Guide feedback: open reports for the person who gets the notification, and decisions on the user's own reports.
+  const libraryName = (library: GuideFeedback['library']) => library === 'knowledge'
+    ? 'Knowledge Base'
+    : pick(language, { da: 'Guide Bibliotek', en: 'Guide Library', fi: 'Opaskirjasto', sv: 'Guidebibliotek' })
+  for (const item of input.guideFeedback?.toHandle || []) {
+    if (item.status !== 'open' || !item.notify) continue
+    const title = `«${item.guideTitle}»`
+    const quote = item.quote && item.quote.length > 60 ? `${item.quote.slice(0, 59)}…` : item.quote
+    const where = item.stepNumber
+      ? pick(language, { da: `Trin ${item.stepNumber}`, en: `Step ${item.stepNumber}`, fi: `Vaihe ${item.stepNumber}`, sv: `Steg ${item.stepNumber}` })
+      : quote ? `«${quote}»` : ''
+    const reporter = item.reporterName || item.reporterEmail
+    result.push({
+      id: `feedback-${item.id}`,
+      kind: 'feedback',
+      iconColor: item.type === 'suggestion' ? 'text-primary' : 'text-amber-600',
+      title: item.type === 'suggestion'
+        ? pick(language, { da: `Forslag til ${title}`, en: `Suggestion for ${title}`, fi: `Muutosehdotus: ${title}`, sv: `Förslag till ${title}` })
+        : pick(language, { da: `Fejlmelding på ${title}`, en: `Error report on ${title}`, fi: `Virheilmoitus: ${title}`, sv: `Felanmälan om ${title}` }),
+      subtitle: where ? `${reporter} · ${where}` : reporter,
+      timestamp: Date.parse(item.createdAt) || now,
+      target: { view: item.library === 'knowledge' ? 'knowledge' : 'guides', params: { tab: 'review' } },
+    })
+  }
+  for (const item of input.guideFeedback?.mine || []) {
+    const { status } = item
+    if (status !== 'fixed' && status !== 'rejected') continue
+    const resolvedAt = Date.parse(item.resolvedAt || '')
+    if (!Number.isFinite(resolvedAt) || now - resolvedAt >= 14 * 24 * 3600 * 1000) continue
+    const title = `«${item.guideTitle}»`
+    const suggestion = item.type === 'suggestion'
+    result.push({
+      id: `feedback-decided-${item.id}-${status}`,
+      kind: 'feedback',
+      iconColor: status === 'fixed' ? 'text-ok' : 'text-destructive',
+      title: status === 'fixed'
+        ? suggestion
+          ? pick(language, { da: `Dit forslag til ${title} er gennemført`, en: `Your suggestion for ${title} was adopted`, fi: `Ehdotuksesi kohteeseen ${title} toteutettiin`, sv: `Ditt förslag till ${title} har genomförts` })
+          : pick(language, { da: `Din fejlmelding på ${title} er rettet`, en: `Your error report on ${title} was fixed`, fi: `Virheilmoituksesi kohteesta ${title} korjattiin`, sv: `Din felanmälan om ${title} har åtgärdats` })
+        : suggestion
+          ? pick(language, { da: `Dit forslag til ${title} blev afvist`, en: `Your suggestion for ${title} was rejected`, fi: `Ehdotuksesi kohteeseen ${title} hylättiin`, sv: `Ditt förslag till ${title} avvisades` })
+          : pick(language, { da: `Din fejlmelding på ${title} blev afvist`, en: `Your error report on ${title} was rejected`, fi: `Virheilmoituksesi kohteesta ${title} hylättiin`, sv: `Din felanmälan om ${title} avvisades` }),
+      subtitle: status === 'rejected' && item.rejectReason
+        ? `${pick(language, { da: 'Begrundelse', en: 'Reason', fi: 'Perustelu', sv: 'Motivering' })}: ${item.rejectReason}`
+        : libraryName(item.library),
+      timestamp: resolvedAt,
+      target: { view: item.library === 'knowledge' ? 'knowledge' : 'guides', params: { itemId: item.guideId } },
     })
   }
 

@@ -6,6 +6,7 @@ import { useCountNotifications } from '@/hooks/useCountNotifications'
 import { useHighFives } from '@/hooks/useHighFives'
 import { useMultiplayerNotifications, type MultiplayerNotificationState } from '@/hooks/useMultiplayerNotifications'
 import { useLibraryAccessFeed } from '@/hooks/useLibraryAccessFeed'
+import { useGuideFeedback, type GuideFeedbackFeed } from '@/hooks/useGuideFeedback'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { buildHubNotificationItems, dismissedNotificationsKey, withDismissed, type HubNotificationItem, type NotebookNotification } from '@/lib/hubNotifications'
 import { newOperationId } from '@/lib/multiplayerView'
@@ -32,7 +33,7 @@ export interface HubSearchData {
 export interface HubNotificationsValue {
   /** What the bell shows: everything that needs attention minus what the user removed. */
   items: HubNotificationItem[]
-  /** True once the snapshot-based sources and the access feed have answered; the KV sources are covered by a short grace period. */
+  /** True once the snapshot-based sources, the access feed and the guide feedback have answered; the KV sources are covered by a short grace period. */
   settled: boolean
   multiplayer: MultiplayerNotificationState
   /** Removes notifications for good (clicked or deleted) and marks them read in the module they came from. */
@@ -40,6 +41,8 @@ export interface HubNotificationsValue {
   searchData: HubSearchData
   /** Guide access rows: revision changes when they do, refresh() reads them again at once. */
   access: { revision: number; refresh(): void }
+  /** Guide feedback from one shared read, so the screens use the same data as the bell. */
+  feedback: GuideFeedbackFeed
 }
 
 const CLOCK_TICK_MS = 5 * 60 * 1000
@@ -104,6 +107,8 @@ export function useHubNotificationItems(userEmail: string): HubNotificationsValu
   const [links, setLinks] = useState<LinksSnapshot | null>(null)
   const [nisseFinds, setNisseFinds] = useState<NisseFind[]>([])
   const { accessRequests, myAccessDecisions, revision: accessRevision, loaded: accessLoaded, refresh: refreshAccess } = useLibraryAccessFeed(userEmail, isAdminOrManager)
+  const { toHandle: feedbackToHandle, mine: myFeedback, loaded: feedbackLoaded, command: feedbackCommand } = useGuideFeedback(userEmail)
+  const guideFeedback = useMemo(() => ({ toHandle: feedbackToHandle, mine: myFeedback }), [feedbackToHandle, myFeedback])
 
   // Nisse finds reach the creator only (main returns [] to everyone else and reads nothing outside the season).
   useEffect(() => {
@@ -159,7 +164,8 @@ export function useHubNotificationItems(userEmail: string): HubNotificationsValu
     countNotifications: counts.items,
     accessRequests,
     myAccessDecisions,
-  }), [userEmail, language, now, isAdminOrManager, isGuideReviewer, emails, notebookNotifications, birthdays, vacations, guides, guideReviewRequests, seenVacationRequestIds, personalTodos, projects, improvements.items, multiplayer.notifications, multiplayer.games, highFives.unread, links, nisseFinds, counts.items, accessRequests, myAccessDecisions])
+    guideFeedback,
+  }), [userEmail, language, now, isAdminOrManager, isGuideReviewer, emails, notebookNotifications, birthdays, vacations, guides, guideReviewRequests, seenVacationRequestIds, personalTodos, projects, improvements.items, multiplayer.notifications, multiplayer.games, highFives.unread, links, nisseFinds, counts.items, accessRequests, myAccessDecisions, guideFeedback])
 
   const items = useMemo(() => {
     const dismissed = new Set(dismissedIds || [])
@@ -175,8 +181,9 @@ export function useHubNotificationItems(userEmail: string): HubNotificationsValu
     acknowledgeInModules(allItemsRef.current.filter(item => wanted.has(item.id)))
   }, [setDismissedIds])
 
-  const settled = improvements.loaded && multiplayer.loaded && highFives.loaded && counts.loaded && managerKnown && accessLoaded
+  const settled = improvements.loaded && multiplayer.loaded && highFives.loaded && counts.loaded && managerKnown && accessLoaded && feedbackLoaded
   const searchData = useMemo<HubSearchData>(() => ({ emails, projects, personalTodos, guides, improvements: improvements.cases, links: links?.links ?? [] }), [emails, projects, personalTodos, guides, improvements.cases, links])
   const access = useMemo(() => ({ revision: accessRevision, refresh: refreshAccess }), [accessRevision, refreshAccess])
-  return useMemo(() => ({ items, settled, multiplayer, dismiss, searchData, access }), [items, settled, multiplayer, dismiss, searchData, access])
+  const feedback = useMemo(() => ({ toHandle: feedbackToHandle, mine: myFeedback, loaded: feedbackLoaded, command: feedbackCommand }), [feedbackToHandle, myFeedback, feedbackLoaded, feedbackCommand])
+  return useMemo(() => ({ items, settled, multiplayer, dismiss, searchData, access, feedback }), [items, settled, multiplayer, dismiss, searchData, access, feedback])
 }

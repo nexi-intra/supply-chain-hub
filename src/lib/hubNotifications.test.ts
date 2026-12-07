@@ -5,6 +5,7 @@ import { MULTIPLAYER_LABELS } from './multiplayerLabels'
 import type { MultiplayerGameEntry, MultiplayerNotification } from './multiplayer'
 import type { LibraryKind } from './libraryConfig'
 import type { GuideAccessRequest } from './types'
+import type { GuideFeedback } from './guideFeedback'
 
 const NOW = new Date('2026-10-07T10:00:00.000Z').getTime()
 const ME = 'me@example.test'
@@ -307,6 +308,78 @@ describe('guide access notifications', () => {
   it("decisions on a colleague's team request are not shown to me", () => {
     const colleague = mine('t1', { status: 'approved', scope: 'team', reviewedAt: iso(NOW - 1000), requestingUserEmail: 'bo@example.test' })
     expect(buildHubNotificationItems(base({ myAccessDecisions: [colleague] }))).toEqual([])
+  })
+})
+
+describe('guide feedback notifications', () => {
+  const DAY = 24 * 3600 * 1000
+  const iso = (at: number) => new Date(at).toISOString()
+  const report = (id: string, overrides: Partial<GuideFeedback> = {}): GuideFeedback => ({
+    id, library: 'guides', ownerTeamCode: 'SC', guideId: `g-${id}`, guideTitle: `Guide ${id}`, stepId: 's1', stepNumber: '1.2', stepText: 'Scan the pallet',
+    type: 'wrong', comment: 'The menu moved', reporterEmail: 'bo@example.test', reporterName: 'Bo Berg', reporterTeamCode: 'TCD',
+    createdAt: iso(NOW - DAY), status: 'open', ...overrides,
+  })
+  const handle = (id: string, notify: boolean, overrides: Partial<GuideFeedback> = {}) => ({ ...report(id, overrides), notify })
+  const feedback = (toHandle: ReturnType<typeof handle>[], mine: GuideFeedback[] = []) => ({ guideFeedback: { toHandle, mine } })
+
+  it('recipients get one item per open report they are notified about', () => {
+    const items = buildHubNotificationItems(base({ language: 'da', ...feedback([
+      handle('f1', true),
+      handle('f2', true, { library: 'knowledge', type: 'suggestion', comment: '', proposedText: 'New text', stepId: undefined, stepNumber: undefined, stepText: undefined, quote: 'Press the red button' }),
+      handle('f3', false),
+      handle('f4', true, { status: 'in-review', reviewRequestId: 'r1', reviewTeamCode: 'SC' }),
+    ]) }))
+    expect(items.map(item => [item.id, item.kind, item.title, item.target])).toEqual([
+      ['feedback-f1', 'feedback', 'Fejlmelding på «Guide f1»', { view: 'guides', params: { tab: 'review' } }],
+      ['feedback-f2', 'feedback', 'Forslag til «Guide f2»', { view: 'knowledge', params: { tab: 'review' } }],
+    ])
+    expect(items[0].subtitle).toBe('Bo Berg · Trin 1.2')
+    expect(items[1].subtitle).toBe('Bo Berg · «Press the red button»')
+    expect(items[0].timestamp).toBe(NOW - DAY)
+    for (const language of ['en', 'fi', 'sv'] as const) {
+      const [wrong, suggestion] = buildHubNotificationItems(base({ language, ...feedback([handle('f1', true), handle('f2', true, { type: 'suggestion', createdAt: iso(NOW - 2 * DAY) })]) }))
+      expect(wrong.title).toContain('«Guide f1»')
+      expect(suggestion.title).toContain('«Guide f2»')
+      expect(wrong.title).not.toBe(suggestion.title.replace('f2', 'f1'))
+      expect(wrong.subtitle).toContain('Bo Berg')
+      expect(wrong.subtitle).toContain('1.2')
+    }
+  })
+
+  it('the reporter is told when their report was fixed or rejected in the last 14 days', () => {
+    const items = buildHubNotificationItems(base({ language: 'da', ...feedback([], [
+      report('m1', { reporterEmail: ME, status: 'fixed', resolvedBy: 'ann@example.test', resolvedAt: iso(NOW - 2000) }),
+      report('m2', { reporterEmail: ME, library: 'knowledge', status: 'rejected', resolvedBy: 'ann@example.test', resolvedAt: iso(NOW - 1000), rejectReason: 'The step is right as it is' }),
+      report('m3', { reporterEmail: ME, status: 'fixed', resolvedAt: iso(NOW - 15 * DAY) }),
+      report('m4', { reporterEmail: ME, status: 'open' }),
+      report('m5', { reporterEmail: ME, status: 'in-review', reviewRequestId: 'r1', reviewTeamCode: 'SC' }),
+    ]) }))
+    expect(items.map(item => [item.id, item.kind, item.title, item.target])).toEqual([
+      ['feedback-decided-m2-rejected', 'feedback', 'Din fejlmelding på «Guide m2» blev afvist', { view: 'knowledge', params: { itemId: 'g-m2' } }],
+      ['feedback-decided-m1-fixed', 'feedback', 'Din fejlmelding på «Guide m1» er rettet', { view: 'guides', params: { itemId: 'g-m1' } }],
+    ])
+    expect(items[0].subtitle).toContain('The step is right as it is')
+    expect(items[0].timestamp).toBe(NOW - 1000)
+    for (const language of ['en', 'fi', 'sv'] as const) {
+      const [rejected, fixed] = buildHubNotificationItems(base({ language, ...feedback([], [
+        report('m1', { reporterEmail: ME, status: 'fixed', resolvedAt: iso(NOW - 2000) }),
+        report('m2', { reporterEmail: ME, type: 'suggestion', status: 'rejected', resolvedAt: iso(NOW - 1000), rejectReason: 'Not needed' }),
+      ]) }))
+      expect(rejected.title).toContain('«Guide m2»')
+      expect(rejected.subtitle).toContain('Not needed')
+      expect(fixed.title).toContain('«Guide m1»')
+    }
+  })
+
+  it('no copy joins sentences with a dash', () => {
+    for (const language of ['da', 'en', 'fi', 'sv'] as const) {
+      const items = buildHubNotificationItems(base({ language, ...feedback(
+        [handle('f1', true), handle('f2', true, { type: 'suggestion' })],
+        [report('m1', { reporterEmail: ME, status: 'fixed', resolvedAt: iso(NOW - 2000) }), report('m2', { reporterEmail: ME, type: 'suggestion', status: 'rejected', resolvedAt: iso(NOW - 1000), rejectReason: 'No' })],
+      ) }))
+      expect(items).toHaveLength(4)
+      for (const item of items) expect(`${item.title} ${item.subtitle}`).not.toMatch(/[–—]/)
+    }
   })
 })
 
