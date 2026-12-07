@@ -1,7 +1,7 @@
 // Single source for the access-controlled document libraries (Guide Library, Knowledge Base).
 const LIBRARIES = Object.freeze({
-  guides: Object.freeze({ items: 'guides', shared: 'shared-guides', requests: 'guide-access-requests' }),
-  knowledge: Object.freeze({ items: 'knowledge-articles', shared: 'shared-knowledge-articles', requests: 'knowledge-access-requests' }),
+  guides: Object.freeze({ items: 'guides', shared: 'shared-guides', requests: 'guide-access-requests', reviewRequests: 'guide-review-requests' }),
+  knowledge: Object.freeze({ items: 'knowledge-articles', shared: 'shared-knowledge-articles', requests: 'knowledge-access-requests', reviewRequests: 'knowledge-review-requests' }),
 })
 const KINDS = Object.keys(LIBRARIES)
 const PLATFORM_SHARED_KV_KEYS = new Set(['meal-plan-weeks', 'active-sessions', ...KINDS.map(kind => LIBRARIES[kind].shared)])

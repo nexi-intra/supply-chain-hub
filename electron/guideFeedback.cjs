@@ -4,18 +4,25 @@
 const crypto = require('node:crypto')
 const { LIBRARIES, KINDS } = require('./libraryKeys.cjs')
 const { guideAccessIds } = require('./guideGrants.cjs')
+const { SHARED_OWNER, OPEN, DAY, FROM, list, normalize, same, strings, findUser, isHomeManager, handlerTeams, canHandle, notifies, canApprove, reconcile, prune } = require('./guideFeedbackRules.cjs')
 
 const KEY = 'guide-feedback'
-const SHARED_OWNER = '_shared'
+const ADMINS_KEY = 'guide-admin-emails'
 const TYPES = ['wrong', 'unclear', 'suggestion']
-const OPEN = ['open', 'in-review']
 const TEXT_LIMIT = 2000
+const TITLE_LIMIT = 300
+const REASON_LIMIT = 500
 const OPEN_PER_PERSON = 5
 const OPERATION_LIMIT = 500
 const RETRIES = 3
-const DAY = 24 * 60 * 60 * 1000
 const MINE_CLOSED_DAYS = 30
-const FIELDS = { create: ['library', 'ownerTeamCode', 'guideId', 'stepId', 'quote', 'feedbackType', 'comment', 'proposedText'] }
+const FIELDS = {
+  create: ['library', 'ownerTeamCode', 'guideId', 'stepId', 'quote', 'feedbackType', 'comment', 'proposedText'],
+  'start-fix': ['feedbackId', 'reviewRequestId', 'reviewTeamCode'],
+  reject: ['feedbackId', 'reason'],
+  'mark-fixed': ['feedbackId'],
+  reopen: ['feedbackId'],
+}
 const ITEM_FIELDS = ['id', 'library', 'ownerTeamCode', 'sharedWithTeamCodes', 'guideId', 'guideTitle', 'guideVersion', 'stepId', 'stepNumber', 'stepText', 'quote', 'type', 'comment', 'proposedText', 'reporterEmail', 'reporterName', 'reporterTeamCode', 'createdAt', 'status', 'reviewRequestId', 'reviewTeamCode', 'resolvedBy', 'resolvedAt', 'rejectReason']
 // Line breaks and tabs are allowed in free text; other control and direction characters are not.
 const UNSAFE_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/
@@ -23,14 +30,11 @@ const UNSAFE_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\u202a-\u20
 // The code is repeated in the message: only the message survives the trip to the renderer.
 function fail(code, message = code) { const error = new Error(message === code ? code : `${code}: ${message}`); error.code = code; throw error }
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
-const list = value => Array.isArray(value) ? value : []
-const normalize = value => String(value || '').trim().toLowerCase()
-const same = (a, b) => normalize(a) === normalize(b)
-function text(value, label) {
+function text(value, label, limit = TEXT_LIMIT) {
   if (value === undefined || value === null) return ''
   if (typeof value !== 'string' || UNSAFE_TEXT.test(value)) fail('FEEDBACK_INVALID', `Invalid ${label}`)
   const result = value.trim()
-  if (result.length > TEXT_LIMIT) fail('FEEDBACK_INVALID', `The ${label} is too long`)
+  if (result.length > limit) fail('FEEDBACK_INVALID', `The ${label} is too long`)
   return result
 }
 function identifier(value, label) {
@@ -60,13 +64,21 @@ function normalizeCommand(input) {
       command.proposedText = proposedText
     }
     if (!command.comment && !command.proposedText) fail('FEEDBACK_INVALID', 'A comment or proposed text is required')
+    return command
+  }
+  command.feedbackId = identifier(input.feedbackId, 'feedbackId')
+  if (input.type === 'start-fix') Object.assign(command, { reviewRequestId: reference(input.reviewRequestId, 'reviewRequestId'), reviewTeamCode: reference(input.reviewTeamCode, 'reviewTeamCode') })
+  if (input.type === 'reject') {
+    command.reason = text(input.reason, 'reason', REASON_LIMIT)
+    if (!command.reason) fail('FEEDBACK_INVALID', 'A reason is required')
   }
   return command
 }
 
 function readData(value) {
   if (value === undefined) return { items: [], operations: [] }
-  if (!plain(value) || !Array.isArray(value.items) || !Array.isArray(value.operations) || value.items.some(item => !plain(item) || typeof item.id !== 'string')) {
+  const rows = entries => entries.some(entry => !plain(entry) || typeof entry.id !== 'string')
+  if (!plain(value) || !Array.isArray(value.items) || !Array.isArray(value.operations) || rows(value.items) || rows(value.operations)) {
     fail('FEEDBACK_UNAVAILABLE', 'Invalid guide feedback data')
   }
   return value
@@ -96,14 +108,30 @@ function locate(guide, cmd) {
 function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, listTeams, now = Date.now, makeId = crypto.randomUUID, onChanged } = {}) {
   if ([getStore, readTeamKey, readSharedKey, listTeams].some(dependency => typeof dependency !== 'function')) throw new TypeError('Invalid guide feedback service dependencies')
 
+  /** Reads team and shared keys once per command or snapshot. A failing read is FEEDBACK_UNAVAILABLE; an unregistered team has no data. */
+  function reader(registered) {
+    const cache = new Map()
+    const load = (id, read) => {
+      if (!cache.has(id)) cache.set(id, Promise.resolve().then(read).catch(() => fail('FEEDBACK_UNAVAILABLE', 'The guide data could not be read')))
+      return cache.get(id)
+    }
+    return {
+      team: async (teamCode, key) => registered.includes(teamCode) ? load(`team\n${teamCode}\n${key}`, () => readTeamKey(teamCode, key)) : undefined,
+      shared: key => load(`shared\n${key}`, () => readSharedKey(key)),
+    }
+  }
+
   async function context(actor) {
     if (!plain(actor) || typeof actor.email !== 'string' || !actor.email.trim() || !plain(actor.home) || typeof actor.home.folderName !== 'string' || !actor.home.folderName || !Array.isArray(actor.teams)) {
       fail('AUTH_REQUIRED', 'An authenticated employee is required')
     }
     const registered = list(await listTeams()).map(team => team?.folderName).filter(code => typeof code === 'string')
+    const creator = actor.homeRole === 'creator'
     // The creator can open every hub; everyone else reads the hubs the auth actor lists.
-    const teamCodes = actor.homeRole === 'creator' ? registered : actor.teams.map(team => team?.folderName).filter(code => registered.includes(code))
-    return { email: normalize(actor.email), homeTeamCode: actor.home.folderName, teamCodes, registered }
+    const teamCodes = creator ? registered : actor.teams.map(team => team?.folderName).filter(code => registered.includes(code))
+    const email = normalize(actor.email), homeTeamCode = actor.home.folderName, read = reader(registered)
+    const homeUsers = await read.team(homeTeamCode, 'users')
+    return { email, homeTeamCode, teamCodes, registered, creator, homeUsers, homeManager: isHomeManager(actor.homeRole, homeUsers, email), read }
   }
 
   function stamp() {
@@ -118,53 +146,110 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
   async function readableGuide(ctx, cmd) {
     const keys = LIBRARIES[cmd.library]
     if (cmd.ownerTeamCode === SHARED_OWNER) {
-      const guide = list(await readSharedKey(keys.shared)).find(item => item?.id === cmd.guideId)
-      if (!guide) fail('FEEDBACK_NOT_FOUND', 'The guide does not exist')
-      const sharedWithTeamCodes = [...new Set(list(guide.sharedWithTeamCodes).filter(code => typeof code === 'string'))]
-      if (!sharedWithTeamCodes.some(code => ctx.teamCodes.includes(code))) fail('FEEDBACK_FORBIDDEN', 'You cannot read this guide')
+      const guide = list(await ctx.read.shared(keys.shared)).find(item => item?.id === cmd.guideId)
+      const sharedWithTeamCodes = strings(guide?.sharedWithTeamCodes)
+      // A missing shared guide gives the same answer as one the actor cannot read, so ids cannot be probed.
+      if (!guide || !sharedWithTeamCodes.some(code => ctx.teamCodes.includes(code))) fail('FEEDBACK_FORBIDDEN', 'You cannot read this guide')
       return { guide, sharedWithTeamCodes }
     }
     if (!ctx.registered.includes(cmd.ownerTeamCode)) fail('FEEDBACK_INVALID', 'Unknown team')
-    const readable = ctx.teamCodes.includes(cmd.ownerTeamCode) || guideAccessIds(await readTeamKey(cmd.ownerTeamCode, keys.requests), ctx.email, ctx.homeTeamCode, now()).has(cmd.guideId)
+    const readable = ctx.teamCodes.includes(cmd.ownerTeamCode) || guideAccessIds(await ctx.read.team(cmd.ownerTeamCode, keys.requests), ctx.email, ctx.homeTeamCode, now()).has(cmd.guideId)
     if (!readable) fail('FEEDBACK_FORBIDDEN', 'You cannot read this guide')
-    const guide = list(await readTeamKey(cmd.ownerTeamCode, keys.items)).find(item => item?.id === cmd.guideId)
+    const guide = list(await ctx.read.team(cmd.ownerTeamCode, keys.items)).find(item => item?.id === cmd.guideId)
     if (!guide) fail('FEEDBACK_NOT_FOUND', 'The guide does not exist')
     return { guide }
   }
 
-  async function reporterName(ctx) {
-    const users = await readTeamKey(ctx.homeTeamCode, 'users')
-    const user = plain(users) ? Object.entries(users).find(([key, value]) => same(value?.email || key, ctx.email))?.[1] : null
+  function reporterName(ctx) {
+    const user = findUser(ctx.homeUsers, ctx.email)
     return typeof user?.fullName === 'string' && user.fullName.trim() ? user.fullName.trim() : ctx.email
   }
 
-  /** Reads what a command needs from outside the feedback key (guides, users). Runs once per command. */
-  async function prepare(ctx, cmd) {
-    if (cmd.type === 'create') {
-      const { guide, sharedWithTeamCodes } = await readableGuide(ctx, cmd)
-      return {
-        library: cmd.library, ownerTeamCode: cmd.ownerTeamCode, ...(sharedWithTeamCodes ? { sharedWithTeamCodes } : {}),
-        guideId: cmd.guideId, guideTitle: typeof guide.title === 'string' ? guide.title : '', ...(typeof guide.version === 'string' ? { guideVersion: guide.version } : {}),
-        ...locate(guide, cmd), type: cmd.feedbackType, comment: cmd.comment, ...(cmd.proposedText ? { proposedText: cmd.proposedText } : {}),
-        reporterEmail: ctx.email, reporterName: await reporterName(ctx), reporterTeamCode: ctx.homeTeamCode,
-      }
-    }
-    return null
+  /** The guide as it is now (null when it is gone); reports keep the title and step text from when they were made. */
+  async function currentGuide(ctx, item) {
+    const keys = LIBRARIES[item.library]
+    const guides = item.ownerTeamCode === SHARED_OWNER ? await ctx.read.shared(keys.shared) : await ctx.read.team(item.ownerTeamCode, keys.items)
+    return list(guides).find(guide => plain(guide) && guide.id === item.guideId) || null
   }
 
-  /** Applies one command to `data` (mutated); returns the stored item. */
-  function apply(ctx, data, cmd, prepared, at) {
-    switch (cmd.type) {
-      case 'create': {
-        const openOwn = data.items.filter(item => item.library === cmd.library && item.ownerTeamCode === cmd.ownerTeamCode && item.guideId === cmd.guideId && same(item.reporterEmail, ctx.email) && OPEN.includes(item.status))
-        if (openOwn.length >= OPEN_PER_PERSON) fail('FEEDBACK_LIMIT', 'You already have 5 open reports on this guide')
-        const item = { id: newId(), ...prepared, createdAt: at, status: 'open' }
-        data.items.push(item)
-        return item
-      }
-      default:
-        return fail('FEEDBACK_INVALID', 'Invalid command')
+  /** Who handles a report: the guide's current responsible person and the Guide Admins and managers of the handling teams. */
+  async function handling(ctx, item) {
+    const guide = await currentGuide(ctx, item)
+    const teams = handlerTeams(item, guide).filter(code => ctx.registered.includes(code))
+    const admins = Object.fromEntries(await Promise.all(teams.map(async code => [code, list(await ctx.read.team(code, ADMINS_KEY))])))
+    return { responsibleEmail: typeof guide?.responsibleEmail === 'string' ? normalize(guide.responsibleEmail) : '', teams, admins }
+  }
+
+  async function responsibleActive(ctx, facts) {
+    if (!facts.responsibleEmail) return false
+    const users = await Promise.all(facts.teams.map(code => ctx.read.team(code, 'users')))
+    return users.some(entries => findUser(entries, facts.responsibleEmail))
+  }
+
+  const reviewRequests = (ctx, library, teamCode) => ctx.read.team(teamCode, LIBRARIES[library].reviewRequests)
+  const findRequest = (requests, id) => list(requests).find(request => plain(request) && request.id === id)
+
+  async function mayHandle(ctx, item, cmd) {
+    if (canHandle(ctx, await handling(ctx, item))) return true
+    if (cmd.type !== 'mark-fixed' || item.status !== 'in-review' || typeof item.reviewTeamCode !== 'string' || !ctx.registered.includes(item.reviewTeamCode)) return false
+    const request = findRequest(await reviewRequests(ctx, item.library, item.reviewTeamCode), item.reviewRequestId)
+    return Boolean(request) && canApprove(ctx, request, item.reviewTeamCode, { [item.reviewTeamCode]: list(await ctx.read.team(item.reviewTeamCode, ADMINS_KEY)) })
+  }
+
+  /** Reads what a create needs from outside the feedback key (guide, users). Runs once per command. */
+  async function prepareCreate(ctx, cmd) {
+    const { guide, sharedWithTeamCodes } = await readableGuide(ctx, cmd)
+    return {
+      library: cmd.library, ownerTeamCode: cmd.ownerTeamCode, ...(sharedWithTeamCodes ? { sharedWithTeamCodes } : {}),
+      guideId: cmd.guideId, guideTitle: typeof guide.title === 'string' ? guide.title.slice(0, TITLE_LIMIT) : '', ...(typeof guide.version === 'string' ? { guideVersion: guide.version } : {}),
+      ...locate(guide, cmd), type: cmd.feedbackType, comment: cmd.comment, ...(cmd.proposedText ? { proposedText: cmd.proposedText } : {}),
+      reporterEmail: ctx.email, reporterName: reporterName(ctx), reporterTeamCode: ctx.homeTeamCode,
     }
+  }
+
+  /** Applies one command to `data` (mutated); returns the stored item. Who may act is checked before the state. */
+  async function apply(ctx, data, cmd, prepared, at) {
+    if (cmd.type === 'create') {
+      const openOwn = data.items.filter(item => item.library === cmd.library && item.ownerTeamCode === cmd.ownerTeamCode && item.guideId === cmd.guideId && same(item.reporterEmail, ctx.email) && OPEN.includes(item.status))
+      if (openOwn.length >= OPEN_PER_PERSON) fail('FEEDBACK_LIMIT', 'You already have 5 open reports on this guide')
+      const item = { id: newId(), ...prepared, createdAt: at, status: 'open' }
+      data.items.push(item)
+      return item
+    }
+    const index = data.items.findIndex(item => item.id === cmd.feedbackId)
+    if (index === -1) fail('FEEDBACK_NOT_FOUND', 'The report does not exist')
+    const item = data.items[index]
+    if (!KINDS.includes(item.library)) fail('FEEDBACK_UNAVAILABLE', 'Invalid guide feedback data')
+    if (!(await mayHandle(ctx, item, cmd))) fail('FEEDBACK_FORBIDDEN', 'You cannot handle this report')
+    if (!FROM[cmd.type].includes(item.status)) fail('FEEDBACK_STATE', `A report that is ${item.status} cannot change this way`)
+    let next
+    if (cmd.type === 'start-fix') {
+      const request = ctx.registered.includes(cmd.reviewTeamCode) ? findRequest(await reviewRequests(ctx, item.library, cmd.reviewTeamCode), cmd.reviewRequestId) : null
+      if (!request || request.guideId !== item.guideId) fail('FEEDBACK_INVALID', 'The review request does not exist for this guide')
+      next = { ...item, status: 'in-review', reviewRequestId: cmd.reviewRequestId, reviewTeamCode: cmd.reviewTeamCode }
+    } else if (cmd.type === 'reject') {
+      next = { ...item, status: 'rejected', rejectReason: cmd.reason, resolvedBy: ctx.email, resolvedAt: at }
+    } else if (cmd.type === 'mark-fixed') {
+      next = { ...item, status: 'fixed', resolvedBy: ctx.email, resolvedAt: at }
+    } else {
+      const { reviewRequestId, reviewTeamCode, ...rest } = item
+      next = { ...rest, status: 'open' }
+    }
+    data.items[index] = next
+    return next
+  }
+
+  /** Writes with compare-and-set; closed reports past their time are dropped on every write. Returns false on a conflict. */
+  async function write(store, actual, data, at) {
+    data.items = prune(data.items, Date.parse(at))
+    try {
+      await store.updateAsync(KEY, { op: 'compareAndSet', expected: actual, value: data })
+    } catch (error) {
+      if (error.code === 'KV_CONFLICT') return false
+      throw error
+    }
+    if (onChanged) { try { await onChanged([KEY]) } catch {} }
+    return true
   }
 
   async function command(actor, input) {
@@ -184,30 +269,50 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
         const item = data.items.find(entry => entry.id === known.feedbackId)
         return item ? publicItem(item) : { id: known.feedbackId }
       }
-      if (prepared === undefined) prepared = await prepare(ctx, cmd)
+      if (cmd.type === 'create' && prepared === undefined) prepared = await prepareCreate(ctx, cmd)
       const at = stamp()
-      const result = apply(ctx, data, cmd, prepared, at)
+      const result = await apply(ctx, data, cmd, prepared, at)
       data.operations = [...data.operations, { id: cmd.operationId, actorEmail: ctx.email, fingerprint, at, feedbackId: result.id }].slice(-OPERATION_LIMIT)
-      try {
-        await store.updateAsync(KEY, { op: 'compareAndSet', expected: actual, value: data })
-      } catch (error) {
-        if (error.code === 'KV_CONFLICT') {
-          if (attempt < RETRIES - 1) continue
-          fail('FEEDBACK_CONFLICT', 'The feedback changed while saving')
-        }
-        throw error
-      }
-      if (onChanged) { try { await onChanged([KEY]) } catch {} }
-      return publicItem(result)
+      if (await write(store, actual, data, at)) return publicItem(result)
+      if (attempt >= RETRIES - 1) fail('FEEDBACK_CONFLICT', 'The feedback changed while saving')
     }
+  }
+
+  /** Brings reports in review in line with their review request (approved, still open, or gone). Returns true when something changed. */
+  async function reconcileAll(ctx, data, at) {
+    let changed = false
+    for (let index = 0; index < data.items.length; index++) {
+      const item = data.items[index]
+      if (item.status !== 'in-review' || !KINDS.includes(item.library) || typeof item.reviewTeamCode !== 'string') continue
+      const requests = await reviewRequests(ctx, item.library, item.reviewTeamCode)
+      // An unreadable request list is not the same as a deleted request: leave the report as it is.
+      if (requests !== undefined && !Array.isArray(requests)) continue
+      const next = reconcile(item, findRequest(requests, item.reviewRequestId), at)
+      if (next) { data.items[index] = next; changed = true }
+    }
+    return changed
   }
 
   async function snapshot(actor) {
     const ctx = await context(actor)
-    const data = readData(await (await getStore()).getAsync(KEY, { skipCache: true }))
+    const store = await getStore()
+    let data
+    for (let attempt = 0; ; attempt++) {
+      const actual = await store.getAsync(KEY, { skipCache: true })
+      data = structuredClone(readData(actual))
+      const at = stamp()
+      // A snapshot that keeps losing the race still shows the reconciled view; the next one saves it.
+      if (!(await reconcileAll(ctx, data, at)) || await write(store, actual, data, at) || attempt >= RETRIES - 1) break
+    }
+    const toHandle = []
+    for (const item of data.items) {
+      if (!OPEN.includes(item.status) || !KINDS.includes(item.library)) continue
+      const facts = await handling(ctx, item)
+      if (canHandle(ctx, facts)) toHandle.push({ ...publicItem(item), notify: notifies(ctx, facts, await responsibleActive(ctx, facts)) })
+    }
     const closedSince = now() - MINE_CLOSED_DAYS * DAY
     const mine = data.items.filter(item => same(item.reporterEmail, ctx.email) && (OPEN.includes(item.status) || Date.parse(item.resolvedAt) >= closedSince))
-    return { toHandle: [], mine: mine.map(publicItem) }
+    return { toHandle, mine: mine.map(publicItem) }
   }
 
   return { snapshot, command }

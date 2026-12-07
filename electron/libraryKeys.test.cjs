@@ -5,10 +5,10 @@ const path = require('node:path')
 const { LIBRARIES, PLATFORM_SHARED_KV_KEYS, libraryForItemsKey, libraryForRequestsKey } = require('./libraryKeys.cjs')
 
 test('guide library keys are unchanged', () => {
-  assert.deepEqual(LIBRARIES.guides, { items: 'guides', shared: 'shared-guides', requests: 'guide-access-requests' })
+  assert.deepEqual(LIBRARIES.guides, { items: 'guides', shared: 'shared-guides', requests: 'guide-access-requests', reviewRequests: 'guide-review-requests' })
 })
 test('knowledge base uses its own keys that never overlap the guide keys', () => {
-  assert.deepEqual(LIBRARIES.knowledge, { items: 'knowledge-articles', shared: 'shared-knowledge-articles', requests: 'knowledge-access-requests' })
+  assert.deepEqual(LIBRARIES.knowledge, { items: 'knowledge-articles', shared: 'shared-knowledge-articles', requests: 'knowledge-access-requests', reviewRequests: 'knowledge-review-requests' })
   const guideKeys = new Set(Object.values(LIBRARIES.guides))
   for (const key of Object.values(LIBRARIES.knowledge)) assert.equal(guideKeys.has(key), false, key)
 })

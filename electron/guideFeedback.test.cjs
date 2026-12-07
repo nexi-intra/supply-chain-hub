@@ -13,9 +13,21 @@ const colleague = member('colleague@example.test', 'B')
 const other = member('other@example.test', 'B')
 const reader = member('reader@example.test', 'A')
 const stranger = member('stranger@example.test', 'A')
+const responsible = member('owner@example.test', 'B')
+const guideAdmin = member('admin@example.test', 'B')
+const manager = member('manager@example.test', 'B')
+const legacyManager = member('legacy@example.test', 'B')
+const flaggedUser = member('flagged@example.test', 'B')
+const hubManager = member('hubboss@example.test', 'A', ['A', 'B'])
+const managerA = member('amanager@example.test', 'A')
+const adminA = member('aadmin@example.test', 'A')
+const creator = { ...member('creator@example.test', 'A'), homeRole: 'creator' }
 const code = expected => error => error.code === expected
 let sequence = 0
 const report = (fields = {}) => ({ operationId: `op-${++sequence}`, type: 'create', library: 'guides', ownerTeamCode: 'B', guideId: 'g1', stepId: 't1', feedbackType: 'wrong', comment: 'The number is wrong', ...fields })
+const act = (type, fields) => ({ operationId: `op-${++sequence}`, type, ...fields })
+const fix = (feedbackId, reviewRequestId = 'rr1', reviewTeamCode = 'B') => act('start-fix', { feedbackId, reviewRequestId, reviewTeamCode })
+const request = (id, guideId, fields = {}) => ({ id, guideId, guideTitle: 'Synthetic packing guide', action: 'update', status: 'pending', submittedBy: 'owner@example.test', submittedAt: 1, updatedAt: 1, ...fields })
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sch-guide-feedback-test-'))
@@ -24,8 +36,21 @@ function fixture(t) {
   stores.A.set('users', {
     'reader@example.test': { email: 'reader@example.test', fullName: 'Synthetic Reader' },
     'stranger@example.test': { email: 'stranger@example.test', fullName: 'Synthetic Stranger' },
+    'amanager@example.test': { email: 'amanager@example.test', fullName: 'Synthetic A Manager', role: 'manager' },
+    'aadmin@example.test': { email: 'aadmin@example.test', fullName: 'Synthetic A Admin' },
   })
-  stores.B.set('users', { 'colleague@example.test': { email: 'colleague@example.test', fullName: 'Synthetic Colleague' } })
+  stores.B.set('users', {
+    'colleague@example.test': { email: 'colleague@example.test', fullName: 'Synthetic Colleague' },
+    'owner@example.test': { email: 'owner@example.test', fullName: 'Synthetic Owner' },
+    'admin@example.test': { email: 'admin@example.test', fullName: 'Synthetic Guide Admin' },
+    'manager@example.test': { email: 'manager@example.test', fullName: 'Synthetic Manager', role: 'manager' },
+    'legacy@example.test': { email: 'legacy@example.test', fullName: 'Synthetic Legacy Manager', isManager: true },
+    'flagged@example.test': { email: 'flagged@example.test', fullName: 'Synthetic Flagged User', role: 'user', isManager: true },
+  })
+  stores.A.set('guide-admin-emails', ['reader@example.test', 'aadmin@example.test'])
+  stores.B.set('guide-admin-emails', ['ADMIN@example.test'])
+  stores.B.set('guide-review-requests', [request('rr1', 'g1'), request('rr-other', 'other'), request('rr-k1', 'k1')])
+  stores.B.set('knowledge-review-requests', [request('kr1', 'k1')])
   stores.B.set('guides', [{
     id: 'g1', title: 'Synthetic packing guide', version: '1.03', responsibleEmail: 'owner@example.test', schemaVersion: 2,
     sections: [
@@ -41,15 +66,24 @@ function fixture(t) {
   }])
   let ids = 0
   const changes = []
+  const hooks = { failRead: null, beforeUpdate: null }
+  const failing = folderName => { if (hooks.failRead === folderName) throw Object.assign(new Error('EIO: synthetic read failure'), { code: 'EIO' }) }
   const service = createGuideFeedbackService({
-    getStore: () => stores._shared,
-    readTeamKey: (folderName, key) => stores[folderName].getAsync(key, { skipCache: true }),
-    readSharedKey: key => stores._shared.getAsync(key, { skipCache: true }),
+    getStore: () => ({
+      getAsync: (key, options) => stores._shared.getAsync(key, options),
+      updateAsync: async (key, operation) => {
+        if (hooks.beforeUpdate) await hooks.beforeUpdate(key, operation)
+        return stores._shared.updateAsync(key, operation)
+      },
+    }),
+    readTeamKey: async (folderName, key) => { failing(folderName); return stores[folderName].getAsync(key, { skipCache: true }) },
+    readSharedKey: async key => { failing('_shared'); return stores._shared.getAsync(key, { skipCache: true }) },
     listTeams: () => [{ teamId: 'a', folderName: 'A' }, { teamId: 'b', folderName: 'B' }],
     now: () => NOW, makeId: () => `fb-${++ids}`, onChanged: keys => { changes.push(keys) },
   })
   const stored = () => stores._shared.get(KEY, { skipCache: true })
-  return { stores, service, changes, stored, made: () => ids }
+  const editGuide = change => { const guides = stores.B.get('guides'); change(guides[0]); stores.B.set('guides', guides) }
+  return { stores, service, changes, stored, hooks, editGuide, made: () => ids }
 }
 
 test('a colleague in the owning team can report a step; identity, title, version and step text come from the guide', async t => {
@@ -98,7 +132,45 @@ test('a shared guide can be reported by a member of a participating team', async
   assert.equal(result.stepText, 'Shared step')
   assert.equal(result.type, 'unclear')
   await assert.rejects(f.service.command(reader, report({ ownerTeamCode: '_shared', guideId: 'sg1' })), code('FEEDBACK_FORBIDDEN'))
-  await assert.rejects(f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'missing' })), code('FEEDBACK_NOT_FOUND'))
+  // A shared guide id cannot be probed: a missing id gives the same error as one the actor cannot read.
+  await assert.rejects(f.service.command(reader, report({ ownerTeamCode: '_shared', guideId: 'missing' })), code('FEEDBACK_FORBIDDEN'))
+  await assert.rejects(f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'missing' })), code('FEEDBACK_FORBIDDEN'))
+})
+
+test('claiming _shared for a team guide does not find it', async t => {
+  const f = fixture(t)
+  await assert.rejects(f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'g1' })), code('FEEDBACK_FORBIDDEN'))
+  assert.equal(f.stored(), undefined)
+})
+
+test('the stored guide title is capped at 300 characters', async t => {
+  const f = fixture(t)
+  f.editGuide(guide => { guide.title = 'T'.repeat(400) })
+  assert.equal((await f.service.command(colleague, report())).guideTitle, 'T'.repeat(300))
+})
+
+test('a failing team or shared read gives FEEDBACK_UNAVAILABLE', async t => {
+  const f = fixture(t)
+  await f.service.command(reader, report())
+  f.hooks.failRead = 'B'
+  await assert.rejects(f.service.command(colleague, report()), code('FEEDBACK_UNAVAILABLE'))
+  await assert.rejects(f.service.snapshot(manager), code('FEEDBACK_UNAVAILABLE'))
+  f.hooks.failRead = '_shared'
+  await assert.rejects(f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'sg1' })), code('FEEDBACK_UNAVAILABLE'))
+  assert.equal(f.stored().items.length, 1)
+})
+
+test('invalid operation rows give FEEDBACK_UNAVAILABLE', async t => {
+  const f = fixture(t)
+  for (const operations of [[null], [{ id: 5 }], ['op-1'], [[]]]) {
+    f.stores._shared.set(KEY, { items: [], operations })
+    await assert.rejects(f.service.command(colleague, report()), code('FEEDBACK_UNAVAILABLE'))
+    await assert.rejects(f.service.snapshot(colleague), code('FEEDBACK_UNAVAILABLE'))
+  }
+  // A stored report with an unknown library cannot be handled, and is left out of toHandle.
+  f.stores._shared.set(KEY, { items: [{ id: 'bad', library: 'files', ownerTeamCode: 'B', guideId: 'g1', status: 'in-review', reviewRequestId: 'rr1', reviewTeamCode: 'B' }], operations: [] })
+  await assert.rejects(f.service.command(manager, act('mark-fixed', { feedbackId: 'bad' })), code('FEEDBACK_UNAVAILABLE'))
+  assert.deepEqual((await f.service.snapshot(manager)).toHandle, [])
 })
 
 test('a Word guide report needs a quote and no step', async t => {
@@ -175,4 +247,227 @@ test('snapshot.mine keeps a closed item for 30 days after the decision', async t
   await f.service.command(colleague, report())
   f.stores._shared.set(KEY, { ...f.stored(), items: [...f.stored().items, closed('recent', 29), closed('old', 31)] })
   assert.deepEqual((await f.service.snapshot(colleague)).mine.map(item => item.id), ['fb-1', 'recent'])
+})
+
+test('closed items do not count toward the 5 open reports per person', async t => {
+  const f = fixture(t)
+  const items = []
+  for (let index = 0; index < 5; index++) items.push(await f.service.command(colleague, report()))
+  await assert.rejects(f.service.command(colleague, report()), code('FEEDBACK_LIMIT'))
+  await f.service.command(manager, act('reject', { feedbackId: items[0].id, reason: 'Not a mistake' }))
+  await f.service.command(manager, act('mark-fixed', { feedbackId: items[1].id }))
+  await f.service.command(colleague, report())
+  await f.service.command(colleague, report())
+  await assert.rejects(f.service.command(colleague, report()), code('FEEDBACK_LIMIT'))
+})
+
+test('a plain colleague cannot reject, start-fix, mark-fixed or reopen', async t => {
+  const f = fixture(t)
+  const item = await f.service.command(reader, report())
+  const fixing = await f.service.command(reader, report({ stepId: 't2' }))
+  await f.service.command(manager, fix(fixing.id))
+  const attempts = [
+    act('reject', { feedbackId: item.id, reason: 'Not a mistake' }),
+    fix(item.id),
+    act('mark-fixed', { feedbackId: item.id }),
+    act('mark-fixed', { feedbackId: fixing.id }),
+    act('reopen', { feedbackId: fixing.id }),
+  ]
+  // A colleague, the reporter, a user with a stray isManager flag and the Guide Admin or manager of another team.
+  for (const actor of [colleague, reader, flaggedUser, adminA, managerA]) {
+    for (const input of attempts) await assert.rejects(f.service.command(actor, { ...input, operationId: `op-${++sequence}` }), code('FEEDBACK_FORBIDDEN'), `${actor.email} ${input.type}`)
+    assert.deepEqual((await f.service.snapshot(actor)).toHandle, [], actor.email)
+  }
+  assert.deepEqual(f.stored().items.map(entry => entry.status), ['open', 'in-review'])
+})
+
+test('the responsible person, a Guide Admin and a manager can handle; only the responsible is notified when set', async t => {
+  const f = fixture(t)
+  const item = await f.service.command(reader, report())
+  assert.deepEqual((await f.service.snapshot(responsible)).toHandle, [{ ...item, notify: true }])
+  for (const actor of [guideAdmin, manager, legacyManager, hubManager, creator]) {
+    assert.deepEqual((await f.service.snapshot(actor)).toHandle, [{ ...item, notify: false }], actor.email)
+  }
+  const second = await f.service.command(reader, report({ stepId: 't2' }))
+  const third = await f.service.command(reader, report({ stepId: 't3' }))
+  assert.equal((await f.service.command(responsible, fix(item.id))).status, 'in-review')
+  assert.equal((await f.service.command(hubManager, act('reopen', { feedbackId: item.id }))).status, 'open')
+  assert.equal((await f.service.command(legacyManager, fix(item.id))).status, 'in-review')
+  assert.equal((await f.service.command(guideAdmin, act('reject', { feedbackId: second.id, reason: 'Already correct' }))).status, 'rejected')
+  assert.equal((await f.service.command(creator, act('mark-fixed', { feedbackId: third.id }))).status, 'fixed')
+  // A shared guide is handled by the Guide Admins and managers of the teams it is shared with.
+  const shared = await f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'sg1' }))
+  assert.deepEqual((await f.service.snapshot(guideAdmin)).toHandle.map(entry => [entry.id, entry.status, entry.notify]), [[item.id, 'in-review', false], [shared.id, 'open', true]])
+  assert.deepEqual((await f.service.snapshot(managerA)).toHandle, [])
+  assert.equal((await f.service.command(manager, act('reject', { feedbackId: shared.id, reason: 'Fine as it is' }))).status, 'rejected')
+})
+
+test('without a responsible person (or with one who left), Guide Admins and managers are notified', async t => {
+  const f = fixture(t)
+  const item = await f.service.command(reader, report())
+  const notified = async actor => (await f.service.snapshot(actor)).toHandle.map(entry => [entry.id, entry.notify])
+  f.editGuide(guide => { delete guide.responsibleEmail })
+  for (const actor of [guideAdmin, manager, legacyManager, hubManager]) assert.deepEqual(await notified(actor), [[item.id, true]], actor.email)
+  assert.deepEqual(await notified(responsible), [])
+  f.editGuide(guide => { guide.responsibleEmail = 'Gone@example.test' })
+  for (const actor of [guideAdmin, manager]) assert.deepEqual(await notified(actor), [[item.id, true]], actor.email)
+  // The person still named as responsible can handle the report, but the notification goes to the team.
+  assert.deepEqual(await notified(member('gone@example.test', 'A')), [[item.id, false]])
+  f.editGuide(guide => { guide.responsibleEmail = 'OWNER@example.test' })
+  assert.deepEqual(await notified(responsible), [[item.id, true]])
+  assert.deepEqual(await notified(guideAdmin), [[item.id, false]])
+})
+
+test('reject needs a 1-500 character reason and stores rejectReason, resolvedBy, resolvedAt', async t => {
+  const f = fixture(t)
+  const item = await f.service.command(reader, report())
+  for (const reason of [undefined, '', '   ', 'x'.repeat(501), 42, 'Bad\u202ereason']) {
+    await assert.rejects(f.service.command(guideAdmin, act('reject', { feedbackId: item.id, reason })), code('FEEDBACK_INVALID'), String(reason))
+  }
+  const result = await f.service.command(guideAdmin, act('reject', { feedbackId: item.id, reason: `  ${'x'.repeat(500)}  ` }))
+  const expected = { ...item, status: 'rejected', rejectReason: 'x'.repeat(500), resolvedBy: 'admin@example.test', resolvedAt: new Date(NOW).toISOString() }
+  assert.deepEqual(result, expected)
+  assert.deepEqual(f.stored().items, [expected])
+  assert.deepEqual((await f.service.snapshot(reader)).mine, [expected])
+  assert.deepEqual((await f.service.snapshot(guideAdmin)).toHandle, [])
+})
+
+test('start-fix checks that the review request exists in reviewTeamCode for the same guide', async t => {
+  const f = fixture(t)
+  const item = await f.service.command(reader, report())
+  for (const [reviewRequestId, reviewTeamCode] of [['missing', 'B'], ['rr-other', 'B'], ['rr1', 'A'], ['rr1', 'Z'], ['kr1', 'B']]) {
+    await assert.rejects(f.service.command(manager, fix(item.id, reviewRequestId, reviewTeamCode)), code('FEEDBACK_INVALID'), `${reviewRequestId} ${reviewTeamCode}`)
+  }
+  await assert.rejects(f.service.command(manager, act('start-fix', { feedbackId: item.id, reviewRequestId: 'rr1' })), code('FEEDBACK_INVALID'))
+  assert.deepEqual(await f.service.command(manager, fix(item.id)), { ...item, status: 'in-review', reviewRequestId: 'rr1', reviewTeamCode: 'B' })
+  // A Knowledge Base article is fixed through the knowledge review requests, never the guide ones.
+  const article = await f.service.command(colleague, report({ library: 'knowledge', guideId: 'k1', stepId: undefined, quote: 'A sentence' }))
+  await assert.rejects(f.service.command(manager, fix(article.id, 'rr-k1')), code('FEEDBACK_INVALID'))
+  assert.equal((await f.service.command(manager, fix(article.id, 'kr1'))).reviewRequestId, 'kr1')
+})
+
+test('states: open to in-review to fixed, open to fixed, and closed items cannot change', async t => {
+  const f = fixture(t)
+  const first = await f.service.command(reader, report())
+  const second = await f.service.command(reader, report())
+  const third = await f.service.command(reader, report())
+  assert.equal((await f.service.command(manager, fix(first.id))).status, 'in-review')
+  await assert.rejects(f.service.command(manager, fix(first.id)), code('FEEDBACK_STATE'))
+  const fixed = await f.service.command(manager, act('mark-fixed', { feedbackId: first.id }))
+  assert.deepEqual(fixed, { ...first, status: 'fixed', reviewRequestId: 'rr1', reviewTeamCode: 'B', resolvedBy: 'manager@example.test', resolvedAt: new Date(NOW).toISOString() })
+  assert.equal((await f.service.command(manager, act('mark-fixed', { feedbackId: second.id }))).status, 'fixed')
+  await assert.rejects(f.service.command(manager, act('reopen', { feedbackId: third.id })), code('FEEDBACK_STATE'))
+  assert.equal((await f.service.command(manager, act('reject', { feedbackId: third.id, reason: 'No' }))).status, 'rejected')
+  for (const id of [first.id, second.id, third.id]) {
+    for (const input of [fix(id), act('reject', { feedbackId: id, reason: 'No' }), act('mark-fixed', { feedbackId: id }), act('reopen', { feedbackId: id })]) {
+      await assert.rejects(f.service.command(manager, input), code('FEEDBACK_STATE'), `${id} ${input.type}`)
+    }
+  }
+  await assert.rejects(f.service.command(manager, act('mark-fixed', { feedbackId: 'missing' })), code('FEEDBACK_NOT_FOUND'))
+  assert.deepEqual(f.stored().items.map(item => item.status), ['fixed', 'fixed', 'rejected'])
+})
+
+test('the approver of the linked review request may mark it fixed, but not a Guide Admin who submitted it', async t => {
+  const f = fixture(t)
+  f.stores.A.set('guide-review-requests', [request('rrA', 'sg1', { submittedBy: 'aadmin@example.test' })])
+  const linked = await f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'sg1' }))
+  const other = await f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'sg1' }))
+  const open = await f.service.command(colleague, report({ ownerTeamCode: '_shared', guideId: 'sg1' }))
+  await f.service.command(guideAdmin, fix(linked.id, 'rrA', 'A'))
+  await f.service.command(guideAdmin, fix(other.id, 'rrA', 'A'))
+  for (const actor of [adminA, stranger]) await assert.rejects(f.service.command(actor, act('mark-fixed', { feedbackId: linked.id })), code('FEEDBACK_FORBIDDEN'), actor.email)
+  await assert.rejects(f.service.command(reader, act('mark-fixed', { feedbackId: open.id })), code('FEEDBACK_FORBIDDEN'))
+  await assert.rejects(f.service.command(reader, act('reopen', { feedbackId: linked.id })), code('FEEDBACK_FORBIDDEN'))
+  assert.equal((await f.service.command(reader, act('mark-fixed', { feedbackId: linked.id }))).resolvedBy, 'reader@example.test')
+  assert.equal((await f.service.command(managerA, act('mark-fixed', { feedbackId: other.id }))).resolvedBy, 'amanager@example.test')
+})
+
+test('snapshot reconciles in-review items with their review request using compareAndSet', async t => {
+  const f = fixture(t)
+  const cases = { approved: 'fixed', deleted: 'fixed', draft: 'in-review', changes: 'in-review', pending: 'in-review', gone: 'open', withdrawn: 'open' }
+  f.stores.B.set('guide-review-requests', Object.keys(cases).map(name => request(`rr-${name}`, 'g1')))
+  const ids = {}
+  for (const name of Object.keys(cases)) {
+    const actor = Object.keys(ids).length < 4 ? reader : colleague
+    ids[name] = (await f.service.command(actor, report())).id
+    await f.service.command(manager, fix(ids[name], `rr-${name}`))
+  }
+  f.stores.B.set('guide-review-requests', [
+    request('rr-approved', 'g1', { status: 'approved', reviewedBy: 'Manager@example.test' }),
+    request('rr-deleted', 'g1', { action: 'delete', status: 'approved' }),
+    request('rr-draft', 'g1', { status: 'draft' }),
+    request('rr-changes', 'g1', { status: 'changes_requested' }),
+    request('rr-pending', 'g1'),
+    request('rr-withdrawn', 'g1', { status: 'withdrawn' }),
+  ])
+  const writes = []
+  f.hooks.beforeUpdate = (key, operation) => { writes.push([key, operation.op]) }
+  f.changes.length = 0
+  const snapshot = await f.service.snapshot(reader)
+  assert.deepEqual(writes, [[KEY, 'compareAndSet']])
+  assert.deepEqual(f.changes, [[KEY]])
+  const byId = Object.fromEntries(f.stored().items.map(item => [item.id, item]))
+  assert.deepEqual(Object.fromEntries(Object.entries(ids).map(([name, id]) => [name, byId[id].status])), cases)
+  assert.equal(byId[ids.approved].resolvedBy, 'manager@example.test')
+  assert.equal(byId[ids.approved].resolvedAt, new Date(NOW).toISOString())
+  assert.equal(Object.hasOwn(byId[ids.deleted], 'resolvedBy'), false)
+  for (const name of ['gone', 'withdrawn']) {
+    assert.equal(Object.hasOwn(byId[ids[name]], 'reviewRequestId'), false)
+    assert.equal(Object.hasOwn(byId[ids[name]], 'reviewTeamCode'), false)
+  }
+  assert.deepEqual(snapshot.mine.map(item => item.status), ['fixed', 'fixed', 'in-review', 'in-review'])
+  // Nothing more to reconcile, so the next snapshot does not write.
+  await f.service.snapshot(manager)
+  assert.equal(writes.length, 1)
+  // A draft that is sent again and approved closes the report (Review-fokus 4).
+  f.stores.B.set('guide-review-requests', [request('rr-draft', 'g1', { status: 'approved' })])
+  await f.service.snapshot(manager)
+  assert.equal(f.stored().items.find(item => item.id === ids.draft).status, 'fixed')
+})
+
+test('a deleted step or renamed guide keeps the stored stepText and guideTitle in toHandle', async t => {
+  const f = fixture(t)
+  const item = await f.service.command(reader, report({ stepId: 't3' }))
+  f.editGuide(guide => { guide.title = 'Renamed guide'; guide.sections[1].steps.pop() })
+  const [listed] = (await f.service.snapshot(responsible)).toHandle
+  assert.deepEqual(listed, { ...item, notify: true })
+  assert.equal(listed.guideTitle, 'Synthetic packing guide')
+  assert.equal(listed.stepText, 'Print the label for 3 boxes')
+  assert.equal((await f.service.command(responsible, fix(item.id))).status, 'in-review')
+  // Even with the guide gone, the team's Guide Admins still see the report and are notified.
+  f.stores.B.set('guides', [])
+  assert.deepEqual((await f.service.snapshot(guideAdmin)).toHandle.map(entry => [entry.id, entry.guideTitle, entry.notify]), [[item.id, 'Synthetic packing guide', true]])
+  assert.equal((await f.service.command(guideAdmin, act('reopen', { feedbackId: item.id }))).status, 'open')
+})
+
+test('closed items older than 180 days are pruned on the next write', async t => {
+  const f = fixture(t)
+  await f.service.command(reader, report())
+  const base = f.stored().items[0]
+  const row = (id, fields) => ({ ...structuredClone(base), id, ...fields })
+  const closedAt = days => ({ status: 'rejected', rejectReason: 'No', resolvedBy: 'owner@example.test', resolvedAt: new Date(NOW - days * DAY).toISOString() })
+  f.stores._shared.set(KEY, { ...f.stored(), items: [
+    ...f.stored().items, row('old', closedAt(181)), row('recent', closedAt(179)), row('old-fixed', { ...closedAt(200), status: 'fixed' }),
+    row('old-open', { createdAt: new Date(NOW - 400 * DAY).toISOString() }),
+  ] })
+  await f.service.snapshot(reader)
+  assert.equal(f.stored().items.length, 5)
+  await f.service.command(colleague, report())
+  assert.deepEqual(f.stored().items.map(item => item.id), ['fb-1', 'recent', 'old-open', 'fb-2'])
+})
+
+test('a concurrent write is retried via compareAndSet', async t => {
+  const f = fixture(t)
+  const item = await f.service.command(reader, report())
+  let attempts = 0
+  f.hooks.beforeUpdate = () => {
+    // Another client writes in between, so this compareAndSet fails with KV_CONFLICT and the command reads again.
+    if (++attempts === 1) f.stores._shared.set(KEY, { ...f.stored(), items: [...f.stored().items, { ...f.stored().items[0], id: 'concurrent' }] })
+  }
+  const result = await f.service.command(manager, act('reject', { feedbackId: item.id, reason: 'Already correct' }))
+  assert.equal(attempts, 2)
+  assert.equal(result.status, 'rejected')
+  assert.deepEqual(f.stored().items.map(entry => [entry.id, entry.status]), [[item.id, 'rejected'], ['concurrent', 'open']])
+  f.hooks.beforeUpdate = () => { f.stores._shared.set(KEY, { ...f.stored(), operations: [...f.stored().operations, { id: `other-${++attempts}`, actorEmail: 'x@example.test', fingerprint: 'x', at: 'x', feedbackId: 'x' }] }) }
+  await assert.rejects(f.service.command(manager, act('mark-fixed', { feedbackId: 'concurrent' })), code('FEEDBACK_CONFLICT'))
 })

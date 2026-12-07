@@ -1,4 +1,4 @@
-// Electron enforces items/shared/requests in electron/libraryKeys.cjs; libraryConfig.test.ts keeps both in sync.
+// Electron uses items/shared/requests/reviewRequests from electron/libraryKeys.cjs; libraryConfig.test.ts keeps both in sync.
 export type LibraryKind = 'guides' | 'knowledge'
 
 export interface LibraryKeys {
