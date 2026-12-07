@@ -427,7 +427,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     return filtered
   }, [myGuides, activeCategory, showNeedsReview, searchQuery, searchResults])
 
-  const shownForeignGuides = useMemo(() => filterForeignGuides(foreignGuides, searchQuery), [foreignGuides, searchQuery])
+  const shownForeignGuides = useMemo(() => filterForeignGuides(foreignGuides, searchQuery, activeCategory), [foreignGuides, searchQuery, activeCategory])
 
   const matchInfoById = useMemo(() => {
     if (!searchResults) return new Map<string, { reference: string; text: string; relevance: number }>()

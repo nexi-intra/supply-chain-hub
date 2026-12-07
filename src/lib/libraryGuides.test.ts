@@ -49,6 +49,13 @@ describe('filterForeignGuides', () => {
     expect(filterForeignGuides(entries, 'warehouse south').map(entry => entry.guide.id)).toEqual(['b1'])
     expect(filterForeignGuides(entries, 'returns north')).toEqual([])
   })
+
+  it('keeps only the selected category, also together with a query', () => {
+    expect(filterForeignGuides(entries, '', 'All')).toHaveLength(2)
+    expect(filterForeignGuides(entries, '', 'Warehouse').map(entry => entry.guide.id)).toEqual(['b1'])
+    expect(filterForeignGuides(entries, 'returns', 'Operations')).toEqual([])
+    expect(filterForeignGuides(entries, 'pallets', 'Operations').map(entry => entry.guide.id)).toEqual(['a1'])
+  })
 })
 
 describe('ownLibraryGuides', () => {

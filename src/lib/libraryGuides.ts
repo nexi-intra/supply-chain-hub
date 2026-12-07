@@ -36,11 +36,15 @@ export function grantedForeignGuides(
   })
 }
 
-/** Search filter for "Fra andre teams": every word must appear in the guide's text or the team's name. */
-export function filterForeignGuides(entries: readonly ForeignGuide[], query: string): ForeignGuide[] {
+/**
+ * Filter for "Fra andre teams": the guide must be in `category` (unless it is 'All', as in the own library), and
+ * every word of the query must appear in the guide's text or the team's name.
+ */
+export function filterForeignGuides(entries: readonly ForeignGuide[], query: string, category = 'All'): ForeignGuide[] {
+  const inCategory = category === 'All' ? [...entries] : entries.filter(entry => entry.guide.category === category)
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return [...entries]
-  return entries.filter(entry => {
+  if (!words.length) return inCategory
+  return inCategory.filter(entry => {
     const text = `${guidePlainText({ ...entry.guide, tags: entry.guide.tags || [] })} ${entry.teamName}`.toLowerCase()
     return words.every(word => text.includes(word))
   })
