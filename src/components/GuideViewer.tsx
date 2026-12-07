@@ -7,7 +7,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { DownloadSimple, FileDoc, FilePdf, Timer, Image as ImageIcon, FileArrowDown, FolderOpen, PencilSimple, ArrowLeft, Link } from '@phosphor-icons/react'
+import { DownloadSimple, FileDoc, FilePdf, Timer, Image as ImageIcon, FileArrowDown, FolderOpen, PencilSimple, ArrowLeft, Link, Flag } from '@phosphor-icons/react'
 import { Guide } from '@/lib/types'
 import { getReviewStatus, reviewIntervalLabel, guidePlainText } from '@/lib/guideTypes'
 import { guideToDocModel, resolveAuthorName, type DocModel } from '@/lib/docModel'
@@ -27,6 +27,8 @@ import { findGuideBacklinks, resolveGuideLink, type GuideLinkEntry, type GuideLi
 import { GUIDE_RICH_TEXT_LABELS } from '@/lib/guideRichTextLabels'
 import { GuideZoomControl } from '@/components/GuideZoomControl'
 import { GUIDE_ZOOM_DEFAULT, createGuideZoomWheel, guideZoomPdfUrl, guideZoomShortcut, readGuideZoom, saveGuideZoom, stepGuideZoom, subscribeGuideZoom } from '@/lib/guideZoom'
+import { GuideFeedbackDialog, type GuideFeedbackStep } from '@/components/GuideFeedbackDialog'
+import type { GuideFeedbackTarget } from '@/lib/guideFeedback'
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
@@ -52,6 +54,8 @@ interface GuideViewerProps {
   /** Source reference from the assistant, e.g. 2.3 (same version only). */
   targetReference?: string
   linkTargets?: GuideLinkEntry[]
+  /** Where a reader's report on this guide goes. Without it no report flag or button is shown. */
+  feedbackTarget?: GuideFeedbackTarget
 }
 
 const categoryColors: Record<string, string> = {
@@ -99,13 +103,17 @@ function StepImage({ imageId, className, fileLoader }: { imageId: string; classN
   return <img src={url} alt="" className={cn('max-h-96 rounded border border-gray-200 shadow-sm object-contain mx-auto', className)} />
 }
 
-export function GuideViewer({ guide: sourceGuide, open, onOpenChange, onEdit, fileLoader: sourceFileLoader, targetReference, linkTargets = [] }: GuideViewerProps) {
+export function GuideViewer({ guide: sourceGuide, open, onOpenChange, onEdit, fileLoader: sourceFileLoader, targetReference, linkTargets = [], feedbackTarget }: GuideViewerProps) {
   const { t, language: appLanguage, kind } = useLibraryLanguage()
   const richLabels = GUIDE_RICH_TEXT_LABELS[appLanguage]
   const [navigation, setNavigation] = useState<Array<{ guide: Guide; target: GuideLinkTarget }>>([])
   const currentNavigation = navigation[navigation.length - 1]
   const guide = currentNavigation?.guide || sourceGuide
-  useEffect(() => { setNavigation([]) }, [sourceGuide?.id, open])
+  // The open report form; `step` is unset for a Word guide, which is reported with a quote.
+  const [report, setReport] = useState<{ step?: GuideFeedbackStep } | null>(null)
+  useEffect(() => { setNavigation([]); setReport(null) }, [sourceGuide?.id, open])
+  // A guide reached through a link may belong to someone else, so reports are only offered on the guide that was opened.
+  const canReport = !!feedbackTarget && navigation.length === 0
   const navigateGuide = (target: GuideLinkTarget) => {
     const result = resolveGuideLink(target, linkTargets)
     if (!('guide' in result)) {
@@ -447,6 +455,18 @@ export function GuideViewer({ guide: sourceGuide, open, onOpenChange, onEdit, fi
 
   const hasSections = model.sections.length > 0
   const reviewStatus = getReviewStatus(guide)
+  // Shown on hover, and while the step has keyboard focus, so it can be reached with Tab.
+  const reportStepButton = (sectionIndex: number, stepIndex: number, number: string) => {
+    const source = guide.sections?.[sectionIndex]?.steps[stepIndex]
+    if (!canReport || guide.preserveWordLayout || !source?.id) return null
+    const label = t.guideViewer.reportStep.replace('{step}', number)
+    return (
+      <button type="button" aria-label={label} title={label} onClick={() => setReport({ step: { id: source.id, number, text: source.text || '' } })}
+        className="shrink-0 self-start rounded p-1 text-gray-400 opacity-0 transition-opacity hover:bg-gray-100 hover:text-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary group-hover:opacity-100 group-focus-within:opacity-100">
+        <Flag size={16} />
+      </button>
+    )
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -522,6 +542,12 @@ export function GuideViewer({ guide: sourceGuide, open, onOpenChange, onEdit, fi
                 >
                   <PencilSimple size={16} weight="bold" />
                   {t.guideViewer.edit}
+                </Button>
+              )}
+              {canReport && guide.preserveWordLayout && (
+                <Button variant="outline" size="sm" onClick={() => setReport({})} className="w-full sm:w-auto gap-2">
+                  <Flag size={16} />
+                  {t.guideViewer.reportProblem}
                 </Button>
               )}
               <GuideZoomControl zoom={zoom} onChange={changeZoom}
@@ -748,7 +774,7 @@ export function GuideViewer({ guide: sourceGuide, open, onOpenChange, onEdit, fi
                     <ol className="space-y-3">
                       {section.steps.map((step, stepIndex) => (
                         <li key={step.number} data-guide-step={step.number} data-guide-step-id={guide.sections?.[sectionIndex]?.steps[stepIndex]?.id}
-                          className={cn('flex gap-3 scroll-mt-6', (targetReference === step.number || currentNavigation?.target.stepId === guide.sections?.[sectionIndex]?.steps[stepIndex]?.id && !!currentNavigation?.target.stepId) && 'bg-amber-100 ring-2 ring-amber-400 rounded p-2')}>
+                          className={cn('group flex gap-3 scroll-mt-6', (targetReference === step.number || currentNavigation?.target.stepId === guide.sections?.[sectionIndex]?.steps[stepIndex]?.id && !!currentNavigation?.target.stepId) && 'bg-amber-100 ring-2 ring-amber-400 rounded p-2')}>
                           <span className="font-semibold text-sm text-gray-600 shrink-0 w-9 tabular-nums">
                             {step.number}
                           </span>
@@ -763,6 +789,7 @@ export function GuideViewer({ guide: sourceGuide, open, onOpenChange, onEdit, fi
                               <StepImage key={imageId} imageId={imageId} fileLoader={fileLoader} />
                             ))}
                           </div>
+                          {reportStepButton(sectionIndex, stepIndex, step.number)}
                         </li>
                       ))}
                     </ol>
@@ -833,6 +860,10 @@ export function GuideViewer({ guide: sourceGuide, open, onOpenChange, onEdit, fi
             </ul>
           </section>}
         </div>
+        {report && canReport && feedbackTarget && (
+          <GuideFeedbackDialog open onOpenChange={next => { if (!next) setReport(null) }} target={feedbackTarget}
+            guideId={guide.id} wordGuide={!!guide.preserveWordLayout} step={report.step} />
+        )}
       </DialogContent>
     </Dialog>
   )

@@ -1,5 +1,6 @@
 // Guide feedback in the renderer: the types main returns (electron/guideFeedback.cjs), the bridge on `window`
 // and the same input checks main makes, so the report form can tell what is missing before it sends.
+import type { Language } from './translations'
 
 export type FeedbackType = 'wrong' | 'unclear' | 'suggestion'
 export type FeedbackStatus = 'open' | 'in-review' | 'fixed' | 'rejected'
@@ -101,4 +102,41 @@ export function validateFeedbackInput(input: FeedbackDraft): FeedbackInputCheck 
   if (bad(input.proposedText) || (filled(input.proposedText) && input.feedbackType !== 'suggestion')) return { ok: false, field: 'proposedText' }
   if (!filled(input.comment) && !filled(input.proposedText)) return { ok: false, field: 'comment' }
   return { ok: true }
+}
+
+/** Where a report from the viewer goes; without it the viewer offers no way to report. */
+export interface GuideFeedbackTarget {
+  library: FeedbackLibrary
+  ownerTeamCode: string
+  /** Shown in the form as "Sendes til <recipientLabel>". */
+  recipientLabel: string
+}
+
+/** The team that owns the open guide: '_shared' for a shared guide, the other team for its guide, else the active team. */
+export function feedbackOwnerTeamCode(guide: { sharedWithTeamCodes?: string[] }, viewTeamCode: string | null | undefined, currentTeamCode: string | undefined): string | undefined {
+  if ((guide.sharedWithTeamCodes?.length || 0) > 0) return '_shared'
+  return viewTeamCode || currentTeamCode || undefined
+}
+
+/** The generic recipients, used when the responsible person is not a user in the active team. */
+export const FEEDBACK_RECIPIENT_LABELS: Record<Language, { responsible: string; admins: string }> = {
+  da: { responsible: 'guidens ansvarlige', admins: 'teamets Guide Admins og managere' },
+  en: { responsible: 'the person responsible for the guide', admins: "the team's Guide Admins and managers" },
+  fi: { responsible: 'oppaan vastuuhenkilö', admins: 'tiimin Guide Adminit ja esihenkilöt' },
+  sv: { responsible: 'den ansvariga för guiden', admins: 'teamets Guide Admins och chefer' },
+}
+
+/** The responsible person's name when they are a user in the active team; otherwise the generic recipient. */
+export function feedbackRecipientLabel(responsibleEmail: string | undefined, users: Record<string, { fullName?: string }> | undefined, labels: { responsible: string; admins: string }): string {
+  const email = responsibleEmail?.trim().toLowerCase()
+  if (!email) return labels.admins
+  const found = Object.entries(users || {}).find(([key]) => key.trim().toLowerCase() === email)
+  if (!found) return labels.responsible
+  return found[1]?.fullName?.trim() || found[0]
+}
+
+/** The FEEDBACK_* code in an error from main ("Error invoking remote method '…': Error: FEEDBACK_LIMIT: …"). */
+export function feedbackErrorCode(error: unknown): string | null {
+  const text = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  return text.match(/\bFEEDBACK_[A-Z_]+/)?.[0] ?? null
 }

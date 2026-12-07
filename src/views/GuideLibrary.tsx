@@ -39,6 +39,7 @@ import type { LibraryKind } from '@/lib/libraryConfig'
 import type { RegisteredTeam } from '@/lib/electronRegistryBridge'
 import { getUserRole, type UserRole } from '@/lib/userRoles'
 import { canReviewGuideRequest, hasGuideReviewConflict, isGuideReviewAlreadyApplied, isOpenGuideReview } from '@/lib/guideReview'
+import { FEEDBACK_RECIPIENT_LABELS, feedbackOwnerTeamCode, feedbackRecipientLabel } from '@/lib/guideFeedback'
 import { removeFromKvArray, upsertInKvArray } from '@/lib/kvArrays'
 import { fileStorage } from '@/lib/fileStorage'
 
@@ -138,6 +139,8 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
   // The team whose guide is open in the viewer, so its files are read from that team's store.
   const [viewTeamCode, setViewTeamCode] = useState<string | null>(null)
+  // A proposal or archived version opened from "Review og kladder" is not the published guide, so it cannot be reported.
+  const [viewIsReviewPreview, setViewIsReviewPreview] = useState(false)
   const { access } = useHubNotifications()
   const [otherTeamGuides, setOtherTeamGuides] = useState<Guide[]>([])
   // True once the team list has been read (or failed), so "Fra andre teams" knows whether to wait for it.
@@ -350,6 +353,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
 
   const openOtherTeamGuide = (guide: Guide, teamCode: string) => {
     setViewTeamCode(teamCode)
+    setViewIsReviewPreview(false)
     setViewGuide(guide)
     setViewerOpen(true)
   }
@@ -368,7 +372,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
       if (e.key !== 'Escape') return
       if (categoryManagerOpen) { setCategoryManagerOpen(false); return }
       if (exportDialogOpen) { setExportDialogOpen(false); return }
-      if (viewerOpen) { setViewerOpen(false); setViewGuide(null); setViewTeamCode(null); return }
+      if (viewerOpen) {
+        // A dialog opened from the viewer (the report form) closes itself first.
+        if (document.querySelectorAll('[data-slot="dialog-content"]').length > 1) return
+        setViewerOpen(false); setViewGuide(null); setViewTeamCode(null); return
+      }
       if (dialogOpen) { setDialogOpen(false); setEditGuide(undefined); setImportDraft(null); return }
       if (isAnyModalOpen()) return
       onNavigateBack()
@@ -867,8 +875,9 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     setDialogOpen(true)
   }, [isImporting])
 
-  const handleViewGuide = (guide: Guide) => {
+  const handleViewGuide = (guide: Guide, reviewPreview = false) => {
     setViewTeamCode(null)
+    setViewIsReviewPreview(reviewPreview)
     setViewGuide(guide)
     setViewerOpen(true)
   }
@@ -1001,6 +1010,8 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     )
   }
 
+  const feedbackOwner = viewGuide && !viewIsReviewPreview && window.electronGuideFeedback ? feedbackOwnerTeamCode(viewGuide, viewTeamCode, currentTeamCode) : undefined
+  const recipientLabels = FEEDBACK_RECIPIENT_LABELS[language]
   // Rendered in both the own-team and the other-team view, so "Vis guide" in another team's tab opens it there.
   const guideViewer = (
     <GuideViewer
@@ -1014,6 +1025,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
         if (!open) { setViewGuide(null); setViewTeamCode(null) }
       }}
       onEdit={viewGuide && !viewTeamCode && myGuides.some(g => g.id === viewGuide.id) ? handleEditGuide : undefined}
+      feedbackTarget={viewGuide && feedbackOwner ? {
+        library: kind,
+        ownerTeamCode: feedbackOwner,
+        recipientLabel: feedbackRecipientLabel(viewGuide.responsibleEmail, usersByEmail, { responsible: lt(recipientLabels.responsible), admins: recipientLabels.admins }),
+      } : undefined}
     />
   )
 
@@ -1373,7 +1389,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
             isReviewer={isGuideReviewer}
             isManager={isManager}
             onEditRequest={(request, asReviewer) => void runReviewAction(`edit:${request.id}`, () => handleEditReviewRequest(request, asReviewer))}
-            onPreview={handleViewGuide}
+            onPreview={guide => handleViewGuide(guide, true)}
             onApprove={(request) => void runReviewAction(`approve:${request.id}`, () => handleApproveReview(request))}
             onReturn={(request, comment) => void runReviewAction(`return:${request.id}`, () => handleReturnReview(request, comment))}
             onWithdraw={(request) => void runReviewAction(`withdraw:${request.id}`, () => handleWithdrawReview(request))}

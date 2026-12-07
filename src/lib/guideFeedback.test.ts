@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { validateFeedbackInput, type FeedbackDraft } from './guideFeedback'
+import { FEEDBACK_RECIPIENT_LABELS, feedbackErrorCode, feedbackOwnerTeamCode, feedbackRecipientLabel, validateFeedbackInput, type FeedbackDraft } from './guideFeedback'
 
 const step = (overrides: Partial<FeedbackDraft> = {}): FeedbackDraft => ({ wordGuide: false, feedbackType: 'wrong', stepId: 'step-1', comment: 'The button is called Save now', ...overrides })
 const word = (overrides: Partial<FeedbackDraft> = {}): FeedbackDraft => ({ wordGuide: true, feedbackType: 'unclear', quote: 'Press the red button', comment: 'Which button?', ...overrides })
@@ -33,5 +33,31 @@ describe('validateFeedbackInput', () => {
     expect(validateFeedbackInput(step({ comment: 'Line one\nLine two\tend' }))).toEqual({ ok: true })
     expect(validateFeedbackInput(step({ comment: 'Bad \u202e text' }))).toEqual({ ok: false, field: 'comment' })
     expect(validateFeedbackInput(word({ quote: 'Bad \u0007 quote' }))).toEqual({ ok: false, field: 'quote' })
+  })
+})
+
+describe('reporting from the viewer', () => {
+  it('sends a report to the team that owns the open guide', () => {
+    expect(feedbackOwnerTeamCode({ sharedWithTeamCodes: ['SCT', 'TCD'] }, 'TCD', 'SCT')).toBe('_shared')
+    expect(feedbackOwnerTeamCode({}, 'TCD', 'SCT')).toBe('TCD')
+    expect(feedbackOwnerTeamCode({ sharedWithTeamCodes: [] }, null, 'SCT')).toBe('SCT')
+    expect(feedbackOwnerTeamCode({}, null, undefined)).toBeUndefined()
+  })
+
+  it('names the responsible person only when they are a user in the active team', () => {
+    const labels = FEEDBACK_RECIPIENT_LABELS.da
+    const users = { 'anna@example.test': { fullName: 'Anna Berg' }, 'bo@example.test': {} }
+    expect(feedbackRecipientLabel(' Anna@Example.test ', users, labels)).toBe('Anna Berg')
+    expect(feedbackRecipientLabel('bo@example.test', users, labels)).toBe('bo@example.test')
+    expect(feedbackRecipientLabel('gone@example.test', users, labels)).toBe('guidens ansvarlige')
+    expect(feedbackRecipientLabel(undefined, users, labels)).toBe('teamets Guide Admins og managere')
+    expect(feedbackRecipientLabel('', undefined, labels)).toBe('teamets Guide Admins og managere')
+  })
+
+  it('reads the code from an error main sent through IPC', () => {
+    expect(feedbackErrorCode(new Error("Error invoking remote method 'guide-feedback:command': Error: FEEDBACK_LIMIT: You already have 5 open reports on this guide"))).toBe('FEEDBACK_LIMIT')
+    expect(feedbackErrorCode(new Error('FEEDBACK_UNAVAILABLE'))).toBe('FEEDBACK_UNAVAILABLE')
+    expect(feedbackErrorCode(new Error('Network down'))).toBeNull()
+    expect(feedbackErrorCode(undefined)).toBeNull()
   })
 })
