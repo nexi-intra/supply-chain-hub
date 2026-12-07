@@ -541,6 +541,7 @@
     "myTeamTab": "Mitt team",
     "otherTeamGuidesHint": "Bara titel och kategori visas från andra team — inte själva innehållet",
     "noGuidesInTeam": "Det här teamet har inga guider ännu",
+    "fromOtherTeams": "Från andra team",
     "loadingGuides": "Läser in guider...",
     "accessRequest": {
       "requestAccess": "Begär åtkomst",

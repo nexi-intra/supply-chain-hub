@@ -524,6 +524,7 @@ const baseTranslations = {
       myTeamTab: "Mit team",
       otherTeamGuidesHint: "Kun titel og kategori vises fra andre teams — ikke selve indholdet",
       noGuidesInTeam: "Dette team har ingen guides endnu",
+      fromOtherTeams: "Fra andre teams",
       loadingGuides: "Indlæser guides...",
       accessRequest: {
         requestAccess: "Anmod om adgang",
@@ -2201,6 +2202,7 @@ const baseTranslations = {
       myTeamTab: "My team",
       otherTeamGuidesHint: "Only title and category are shown from other teams — not the content itself",
       noGuidesInTeam: "This team has no guides yet",
+      fromOtherTeams: "From other teams",
       loadingGuides: "Loading guides...",
       accessRequest: {
         requestAccess: "Request access",

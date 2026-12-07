@@ -23,7 +23,8 @@ import type { GuideImportDraft } from '@/lib/docxImporter'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { GuideCard } from '@/components/GuideCard'
 import { GuideEditor } from '@/components/GuideEditor'
-import { hasGuideLinkAccess, type GuideLinkEntry } from '@/lib/guideLinks'
+import type { GuideLinkEntry } from '@/lib/guideLinks'
+import { filterForeignGuides, grantedForeignGuides, ownLibraryGuides, type ForeignGuide } from '@/lib/libraryGuides'
 import { GuideViewer } from '@/components/GuideViewer'
 import { GuideReviewDashboard } from '@/components/GuideReviewDashboard'
 import { CategoryManager } from '@/components/CategoryManager'
@@ -139,7 +140,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   const [viewTeamCode, setViewTeamCode] = useState<string | null>(null)
   const { access } = useHubNotifications()
   const [otherTeamGuides, setOtherTeamGuides] = useState<Guide[]>([])
-  const [foreignLinkTargets, setForeignLinkTargets] = useState<GuideLinkEntry[]>([])
+  // True once the team list has been read (or failed), so "Fra andre teams" knows whether to wait for it.
+  const [teamsLoaded, setTeamsLoaded] = useState(() => !window.electronRegistry)
+  // Guides from other teams the user may read: the "Fra andre teams" section and link targets.
+  const [foreignGuides, setForeignGuides] = useState<ForeignGuide[]>([])
+  const [foreignGuidesLoaded, setForeignGuidesLoaded] = useState(() => !window.electronRegistry)
   const [otherTeamRequests, setOtherTeamRequests] = useState<GuideAccessRequest[]>([])
   const [isLoadingOtherTeamGuides, setIsLoadingOtherTeamGuides] = useState(false)
   const otherTeamRequest = useRef(0)
@@ -167,6 +172,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
       setCurrentTeamCode(currentTeam?.folderName)
       setHomeTeamCode(home)
     }).catch((error) => console.error('Kunne ikke hente teamlisten:', error))
+      .finally(() => setTeamsLoaded(true))
   }, [])
 
   // Fase 3: eget teams "reelle" bibliotek = lokale guides + delte guides denne guide er tagget
@@ -193,11 +199,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     }
   }, [])
 
-  const myGuides = useMemo(() => {
-    const local = (guides || []).filter((g) => !isSharedGuide(g))
-    const shared = (sharedGuides || []).filter((g) => currentTeamCode && g.sharedWithTeamCodes?.includes(currentTeamCode))
-    return [...local, ...shared]
-  }, [guides, sharedGuides, currentTeamCode])
+  const myGuides = useMemo(() => ownLibraryGuides(guides, sharedGuides, currentTeamCode), [guides, sharedGuides, currentTeamCode])
+
+  const foreignLinkTargets = useMemo<GuideLinkEntry[]>(() => foreignGuides.map(entry => ({
+    guide: entry.guide, scope: 'team', teamCode: entry.teamCode, fileLoader: foreignFileLoader(entry.teamCode),
+  })), [foreignGuides, foreignFileLoader])
 
   const linkTargets = useMemo(() => {
     const entry = (guide: Guide): GuideLinkEntry[] => isSharedGuide(guide)
@@ -210,24 +216,24 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     ]
   }, [myGuides, archivedGuides, currentTeamCode, foreignLinkTargets, sharedFileLoader])
 
+  // One read of items + requests for all other teams, shared by "Fra andre teams" and the link targets.
+  // Read again when the user's own requests change (access.revision), so a new approval shows up at once.
   useEffect(() => {
-    let cancelled = false
+    if (!teamsLoaded) return
     const api = window.electronRegistry
-    setForeignLinkTargets([])
-    if ((!dialogOpen && !viewerOpen) || !api || !homeTeamCode || !teams.length) return
+    if (!api || !homeTeamCode || !teams.length) {
+      setForeignGuides([])
+      setForeignGuidesLoaded(true)
+      return
+    }
+    let cancelled = false
     const selectedTeams = teams.slice(0, 20)
     void api.readTeamsKeys(selectedTeams.map(team => ({ folderName: team.folderName, keys: [keys.items, keys.requests] }))).then(results => {
-      if (cancelled) return
-      const entries: GuideLinkEntry[] = selectedTeams.flatMap((team, index) => {
-        const [rows, grants] = results[index] || []
-        if (!Array.isArray(rows) || !Array.isArray(grants)) return []
-        return (rows as Guide[]).filter(guide => hasGuideLinkAccess(grants as GuideAccessRequest[], guide.id, userEmail, homeTeamCode))
-          .map(guide => ({ guide, scope: 'team' as const, teamCode: team.folderName, fileLoader: foreignFileLoader(team.folderName) }))
-      })
-      setForeignLinkTargets(entries)
-    }).catch(error => { if (!cancelled) console.error('Could not verify linked team guides:', error) })
+      if (!cancelled) setForeignGuides(grantedForeignGuides(selectedTeams, results, userEmail, homeTeamCode))
+    }).catch(error => { if (!cancelled) console.error('Could not read guides from other teams:', error) })
+      .finally(() => { if (!cancelled) setForeignGuidesLoaded(true) })
     return () => { cancelled = true }
-  }, [dialogOpen, viewerOpen, teams, homeTeamCode, userEmail, keys, foreignFileLoader])
+  }, [teamsLoaded, teams, homeTeamCode, userEmail, keys, access.revision])
 
   // Genindlaeses hver gang editoren lukkes, saa listen afspejler en netop gemt
   // eller forkastet kladde uden at brugeren skal skifte visning.
@@ -420,6 +426,8 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     }
     return filtered
   }, [myGuides, activeCategory, showNeedsReview, searchQuery, searchResults])
+
+  const shownForeignGuides = useMemo(() => filterForeignGuides(foreignGuides, searchQuery), [foreignGuides, searchQuery])
 
   const matchInfoById = useMemo(() => {
     if (!searchResults) return new Map<string, { reference: string; text: string; relevance: number }>()
@@ -865,16 +873,39 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     setViewerOpen(true)
   }
 
-  // Deep link (Ctrl+K): open the requested guide once the lists have loaded.
+  // Deep link (Ctrl+K, or an access notification without a team code): open the requested guide once the lists
+  // have loaded. An id not in the own library is looked up in "Fra andre teams" and opened read-only.
   const [requestedGuideId, setRequestedGuideId] = useState<string | null>(() => initialNavigation?.itemId ?? null)
   useEffect(() => {
     if (!requestedGuideId) return
     const requested = myGuides.find(guide => guide.id === requestedGuideId)
-    if (!requested) return
-    setRequestedGuideId(null)
-    handleViewGuide(requested)
+    if (requested) {
+      setRequestedGuideId(null)
+      handleViewGuide(requested)
+      return
+    }
+    const foreign = foreignGuides.find(entry => entry.guide.id === requestedGuideId)
+    if (foreign) {
+      setRequestedGuideId(null)
+      openOtherTeamGuide(foreign.guide, foreign.teamCode)
+      return
+    }
+    if (!foreignGuidesLoaded) return
+    // The other teams are read; read the own lists once, so a slow first load of them does not drop a valid link.
+    let cancelled = false
+    void Promise.all([window.kv.get<Guide[]>(keys.items), window.kv.get<Guide[]>(keys.shared)]).then(([local, shared]) => {
+      if (cancelled) return
+      const own = ownLibraryGuides(local, shared, currentTeamCode).find(guide => guide.id === requestedGuideId)
+      setRequestedGuideId(null)
+      if (own) handleViewGuide(own)
+    }, (error) => {
+      if (cancelled) return
+      console.error('Could not open the requested guide:', error)
+      setRequestedGuideId(null)
+    })
+    return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedGuideId, myGuides])
+  }, [requestedGuideId, myGuides, foreignGuides, foreignGuidesLoaded])
 
   const handleChooseExportRoot = async () => {
     try {
@@ -1402,6 +1433,39 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
               ))}
             </AnimatePresence>
           </div>
+        )}
+
+        {workflowView !== 'workflow' && !showNeedsReview && shownForeignGuides.length > 0 && (
+          <section className="mt-10">
+            <div className="flex items-center gap-2 mb-4 border-b pb-2">
+              <Buildings size={20} weight="duotone" className="text-primary" />
+              <h2 className="text-lg font-semibold tracking-tight">{t.guideLibrary.fromOtherTeams}</h2>
+              <Badge variant="secondary">{shownForeignGuides.length}</Badge>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {shownForeignGuides.map(({ guide, teamCode, teamName }) => (
+                <div key={`${teamCode}:${guide.id}`} className="flex items-center justify-between gap-3 p-4 rounded-md border bg-card">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <LibraryIcon size={20} className="text-primary flex-shrink-0" weight="duotone" />
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{guide.title}</div>
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {guide.category && <Badge variant="outline">{guide.category}</Badge>}
+                        <Badge variant="secondary" className="gap-1">
+                          <Buildings size={12} weight="bold" />
+                          {teamName}
+                        </Badge>
+                      </div>
+                    </div>
+                  </div>
+                  <Button size="sm" className="gap-1.5 flex-shrink-0" onClick={() => openOtherTeamGuide(guide, teamCode)}>
+                    <Eye size={16} weight="bold" />
+                    {t.guideLibrary.accessRequest.viewGuide}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
       </div>
 

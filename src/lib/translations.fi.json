@@ -541,6 +541,7 @@
     "myTeamTab": "Ryhmäni.",
     "otherTeamGuidesHint": "Vain otsikko ja luokka näytetään muista joukkueista ... ei itse sisältöä",
     "noGuidesInTeam": "Tällä joukkueella ei ole vielä oppaita.",
+    "fromOtherTeams": "Muilta tiimeiltä",
     "loadingGuides": "Ladataan ohjeita...",
     "accessRequest": {
       "requestAccess": "Pyyntö tutustua asiakirjoihin",
