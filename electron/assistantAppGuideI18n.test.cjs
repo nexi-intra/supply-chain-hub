@@ -90,6 +90,12 @@ test('Knowledge Base creation, import, access and translation guidance uses its 
     sv: ['hur skapar jag en artikel i Knowledge Base?', 'hur importerar jag en PDF i Knowledge Base?', 'hur begaer jag aatkomst i Knowledge Base?', 'hur oever saetter jag en artikel i Knowledge Base?'],
   }
   const tasks = ['create-article', 'import-article', 'article-access', 'translate-article']
+  const accessLabels = {
+    da: ['"Kun mig"', '"Hele mit team"', 'indtil en manager fjerner adgangen', '"Fra andre teams"'],
+    en: ['"Only me"', '"My whole team"', 'until a manager removes the access', '"From other teams"'],
+    fi: ['"Vain minulle"', '"Koko tiimilleni"', 'kunnes esihenkilö poistaa pääsyn', '"Muilta tiimeiltä"'],
+    sv: ['"Bara mig"', '"Hela mitt team"', 'tills en manager tar bort åtkomsten', '"Från andra team"'],
+  }
   for (const [language, cases] of Object.entries(questions)) {
     assert.match(appGuideOverview('user', language), /- Knowledge Base:/)
     assert.match(describeAppTerm('what is Knowledge Base?', { language }).text, /Knowledge Base/)
@@ -102,10 +108,28 @@ test('Knowledge Base creation, import, access and translation guidance uses its 
       assert.match(answer.title, /^Knowledge Base/)
       assert.doesNotMatch(answer.text, /only available in Danish|vain tanskaksi|bara på danska/)
       if (index === 1) { assert.match(answer.text, /PDF/); assert.match(answer.text, /Word/); assert.match(answer.text, /\.docx/) }
-      if (index === 2) assert.match(answer.text, /2/)
+      if (index === 2) {
+        for (const label of accessLabels[language]) assert.ok(answer.text.includes(label), `${language}: ${label}`)
+        assert.doesNotMatch(answer.text, /2 (dage|days|päivän|dagar)/)
+      }
     }
     const { nextStep } = require('./assistantNextStep.cjs')
     assert.match(nextStep(language, 'knowledge'), /Knowledge Base/)
+  }
+})
+
+test('the manager access-request answer says access lasts until removed and names "Har adgang" and "Fjern adgang" in every language', () => {
+  const cases = {
+    da: ['hvordan godkender jeg adgangsanmodninger fra andre teams?', ['"Har adgang"', '"Fjern adgang"', 'indtil en manager fjerner den', '"Fra andre teams"']],
+    en: ['how do I approve access requests from other teams?', ['"Has access"', '"Remove access"', 'until a manager removes it', '"From other teams"']],
+    fi: ['miten hyvaeksyn paeaesyn muiden tiimien pyyntoihin?', ['"Joilla on pääsy"', '"Poista pääsy"', 'kunnes esihenkilö poistaa sen', '"Muilta tiimeiltä"']],
+    sv: ['hur godkaenner jag aatkomstfoerfraagningar fraan andra team?', ['"Har åtkomst"', '"Ta bort åtkomst"', 'tills en manager tar bort det', '"Från andra team"']],
+  }
+  for (const [language, [question, labels]] of Object.entries(cases)) {
+    const answer = appGuidance(question, { role: 'manager', requireTask: true, language })
+    assert.ok(answer, `${language}: ${question}`)
+    for (const label of labels) assert.ok(answer.text.includes(label), `${language}: ${label}`)
+    assert.doesNotMatch(answer.text, /2 (dage|days|päivän|dagar)|kahden päivän/)
   }
 })
 

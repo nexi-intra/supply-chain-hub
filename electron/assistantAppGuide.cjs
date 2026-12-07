@@ -318,7 +318,7 @@ const APP_GUIDE = [
       {
         id: 'article-access', title: 'Anmod om adgang til en vidensartikel',
         keywords: ['adgang', 'rettighed', 'anmod', 'access', 'permission', 'request access', 'paeaesy', 'paeaesyae', 'pyydaen', 'aatkomst', 'begaer', 'vidensartikel fra et andet', 'artikel fra et andet', 'artikel fra andet', 'article from another', 'access to a knowledge', 'access to an article', 'access to articles', 'article from a different', 'articles from other', 'toisen tiimin tietopankin', 'toisen tiimin artikkeli', 'artikeln från ett annat', 'artikel från ett annat'],
-        steps: ['Aabn Knowledge Base og find artiklen fra det andet team.', 'Klik "Anmod om adgang". Det ejende teams manager behandler anmodningen i Manager Panel.', 'Naar den godkendes, kan du laese artiklen og dens filer i 2 dage.'],
+        steps: ['Aabn Knowledge Base og find artiklen fra det andet team.', 'Klik "Anmod om adgang" og vaelg "Kun mig" eller "Hele mit team". Det ejende teams manager behandler anmodningen i Manager Panel.', 'Naar den er godkendt, kan du laese artiklen og dens filer, indtil en manager fjerner adgangen. Artiklen vises ogsaa under "Fra andre teams" i din egen Knowledge Base.'],
         notes: 'Uden godkendelse vises kun metadata. En adgang til en guide giver ikke adgang til en vidensartikel.',
       },
       {

@@ -456,10 +456,10 @@ const MORE_TASKS = {
       keywords: ['adgangsanmodning', 'adgangsanmodninger', 'godkend adgang', 'godkende adgang', 'guide adgang', 'andre teams adgang', 'access request', 'access requests', 'approve access', 'guide access requests', 'paeaesypyynno', 'muiden tiimien', 'oppaan kaeyttoepyynnoet', 'hyvaeksyn paeaesyn', 'aatkomstfoerfraagningar', 'godkaenn aatkomst'],
       steps: [
         'Åbn Manager Panel og vælg fanen "Guide-adgang".',
-        'Under "Guide-adgangsanmodninger" og "Knowledge Base-adgangsanmodninger" ser du de afventende anmodninger fra andre teams.',
-        'Klik "Godkend" eller "Afvis".',
+        'Under "Guide-adgangsanmodninger" og "Knowledge Base-adgangsanmodninger" ser du de afventende anmodninger fra andre teams, fra én person eller for et helt team.',
+        'Klik "Godkend" eller "Afvis". Under "Har adgang" ser du, hvem der har adgang, og kan klikke "Fjern adgang".',
       ],
-      notes: 'En godkendelse giver 2 dages adgang til selve indholdet.',
+      notes: 'En godkendelse gælder, indtil en manager fjerner den. En anmodning for et helt team giver hele teamet adgang, og guiden vises under "Fra andre teams" i deres eget bibliotek.',
     },
     {
       id: 'onboard-user',
