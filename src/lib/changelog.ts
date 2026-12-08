@@ -14,6 +14,8 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Adgang til en guide i et andet team gælder nu, indtil en manager fjerner den, i stedet for kun 2 dage. Managere kan se, hvem der har adgang, under "Har adgang" i Manager Panel',
       'Du kan søge om adgang for hele dit team, og guides du har adgang til, står under "Fra andre teams" i dit eget bibliotek',
       'Notifikationer: managere får besked, når nogen søger om adgang, og du får besked, når din anmodning er godkendt, afvist eller adgangen er fjernet',
+      'Guide Bibliotek og Knowledge Base: du kan melde en fejl eller foreslå ny tekst direkte fra guiden. Hold musen over et trin og tryk på flaget, eller brug knappen i toppen af en Word-guide',
+      'Guidens ansvarlige får besked om fejlmeldinger og finder dem under "Review og kladder". "Ret guiden" sender rettelsen gennem det normale review, og du får besked, når den er rettet eller afvist',
     ],
   },
   {

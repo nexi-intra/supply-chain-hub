@@ -32,7 +32,10 @@ Fyldes ud, efterhånden som Jacob kommer med forslag og rettelser.
   - Bygget 07.12 i 10 opgaver med review pr. opgave og en samlet review. tsc 0 fejl, node 1341/1341, vitest 1961 bestået.
   - Hovedårsagen til "det virker ikke": i det andet teams fane blev guidefremviseren aldrig vist (den lå efter et tidligt `return`), så "Se guide" gjorde ingenting. Derudover udløb adgangen efter 2 døgn, og ingen fik notifikationer.
   - Mangler: afprøvning i hånden med to brugere, side om side med 1.7.0 og Huberts `guide-access`-vejledning (se planens fase 4).
-- [ ] Forslag til ændringer og fejlrapporter i guides (fx en sætning der ikke giver mening). Design: `plans/guide-fejlmeldinger-1.7.2-design.md`. Plan: `plans/guide-fejlmeldinger-1.7.2-plan.md`.
+- [x] Forslag til ændringer og fejlrapporter i guides (fx en sætning der ikke giver mening). Design: `plans/guide-fejlmeldinger-1.7.2-design.md`. Plan: `plans/guide-fejlmeldinger-1.7.2-plan.md`.
+  - Bygget 07.12 i 7 opgaver med review pr. opgave og en samlet review. tsc 0 fejl, node 1381/1381, vitest 1987 bestået.
+  - Fejlmeldinger gemmes i `_shared/guide-feedback` (ny nøgle, 1.7.0 ignorerer den). Folk, der er slettet fra en 1.7.0-klient, bliver pseudonymiseret ved næste skrivning.
+  - Mangler: afprøvning i hånden med to brugere og side om side med 1.7.0 (se planens fase 3).
 
 ## Fase 3 - åbne punkter fra 1.7.0 og 1.7.1
 

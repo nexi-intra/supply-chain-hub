@@ -50,7 +50,7 @@
 - Data i nøglen: `{ items: GuideFeedback[], operations: Array<{ id, actorEmail, fingerprint, at, feedbackId }> }`, ligesom `links.cjs`.
 - I denne opgave: `command` med `type: 'create'` og `snapshot`, hvor `toHandle` er en tom liste. Opgave 2 tilføjer resten.
 
-- [ ] **Step 1: Skriv de fejlende tests** (fixture med midlertidig mappe og `createStore`, som i `teamReadPolicy.test.cjs`; teams `A` og `B`; guide `g1` med sektion/trin `s1`/`t1` hos `B`):
+- [x] **Step 1: Skriv de fejlende tests** (fixture med midlertidig mappe og `createStore`, som i `teamReadPolicy.test.cjs`; teams `A` og `B`; guide `g1` med sektion/trin `s1`/`t1` hos `B`):
   - `a colleague in the owning team can report a step; identity, title, version and step text come from the guide`. Input forsøger at forfalske `reporterEmail`, `guideTitle` og `stepText`, men de gemte værdier kommer fra aktøren og guiden.
   - `a reader with an approved grant can report; a reader without access gets FEEDBACK_FORBIDDEN` (Review-fokus 1). Grant via `guide-access-requests` hos `B`.
   - `a shared guide can be reported by a member of a participating team` (`readSharedKey('shared-guides')`, `ownerTeamCode: '_shared'`).
@@ -58,13 +58,13 @@
   - `limits: comment/proposedText 2000, one of them required, proposedText only for suggestion, at most 5 open per person per guide` (den 6. giver `FEEDBACK_LIMIT`).
   - `the same operationId twice returns the same item and stores one row` og `a reused operationId with other content gives FEEDBACK_OPERATION_CONFLICT`.
   - `snapshot.mine lists only my own items` (en andens sag i samme guide vises ikke).
-- [ ] **Step 2: Kør** `node --test electron/guideFeedback.test.cjs`. Forventet: FAIL (modulet findes ikke).
-- [ ] **Step 3: Implementér** efter mønstret i `links.cjs`: `normalizeCommand`, `readData`, retry-løkke med `compareAndSet`, operations-log (højst 500) og `onChanged([KEY])` efter skrivning. Læseadgang:
+- [x] **Step 2: Kør** `node --test electron/guideFeedback.test.cjs`. Forventet: FAIL (modulet findes ikke).
+- [x] **Step 3: Implementér** efter mønstret i `links.cjs`: `normalizeCommand`, `readData`, retry-løkke med `compareAndSet`, operations-log (højst 500) og `onChanged([KEY])` efter skrivning. Læseadgang:
   - `ownerTeamCode` er i `actor.teams`, eller
   - delt guide hvor `sharedWithTeamCodes` overlapper `actor.teams`, eller
   - `guideAccessIds(rows, actor.email, actor.home.folderName, now()).has(guideId)` fra `./guideGrants.cjs`.
-- [ ] **Step 4: Kør** samme kommando. Forventet: PASS.
-- [ ] **Step 5: Commit** `Add the guide feedback service with reporting and read access`.
+- [x] **Step 4: Kør** samme kommando. Forventet: PASS.
+- [x] **Step 5: Commit** `Add the guide feedback service with reporting and read access`.
 
 ### Opgave 2: Behandling, tilstande, afstemning og oprydning
 
@@ -85,7 +85,7 @@
   - `notify` er sand for den ansvarlige. Hvis der ikke er nogen ansvarlig, eller den ansvarlige ikke findes i ejerteamets `users`, er `notify` sand for Guide Admins og managere i stedet.
   - `mark-fixed` er også tilladt for den, der må godkende den tilknyttede review-anmodning. Det er Guide Admins og managere i `reviewTeamCode`, og den, der godkender, må ikke være indsenderen (`canReviewGuideRequest`-reglen i `src/lib/guideReview.ts`).
 
-- [ ] **Step 1: Skriv de fejlende tests:**
+- [x] **Step 1: Skriv de fejlende tests:**
   - `a plain colleague cannot reject, start-fix, mark-fixed or reopen` (Review-fokus 2): alle fire giver `FEEDBACK_FORBIDDEN`.
   - `the responsible person, a Guide Admin and a manager can handle; only the responsible is notified when set`.
   - `without a responsible person (or with one who left), Guide Admins and managers are notified`.
@@ -103,10 +103,10 @@
   - `a deleted step or renamed guide keeps the stored stepText and guideTitle in toHandle` (Review-fokus 3).
   - `closed items older than 180 days are pruned on the next write`.
   - `a concurrent write is retried via compareAndSet` (stub `updateAsync`, så første kald kaster `KV_CONFLICT`).
-- [ ] **Step 2: Kør** `node --test electron/guideFeedback.test.cjs`. Forventet: FAIL.
-- [ ] **Step 3: Implementér.**
-- [ ] **Step 4: Kør** samme kommando. Forventet: PASS.
-- [ ] **Step 5: Commit** `Handle guide feedback: fix, reject, states and reconciliation`.
+- [x] **Step 2: Kør** `node --test electron/guideFeedback.test.cjs`. Forventet: FAIL.
+- [x] **Step 3: Implementér.**
+- [x] **Step 4: Kør** samme kommando. Forventet: PASS.
+- [x] **Step 5: Commit** `Handle guide feedback: fix, reject, states and reconciliation`.
 
 ### Opgave 3: Kobling i main, sikkerhed og sletning af brugerdata
 
@@ -122,19 +122,19 @@
 - Forbruger: `createGuideFeedbackService` fra opgave 1-2.
 - Producerer: `window.electronGuideFeedback = { snapshot(): Promise<GuideFeedbackSnapshot>, command(command): Promise<GuideFeedback>, onChanged(callback): () => void }`.
 
-- [ ] **Step 1: Skriv de fejlende tests:**
+- [x] **Step 1: Skriv de fejlende tests:**
   - `securedIpc denies kv access to guide-feedback`.
   - `eraseSharedUserData pseudonymises reporter and resolver in guide-feedback` (Review-fokus 5).
   - `accountReferences knows the guide-feedback email fields`.
-- [ ] **Step 2: Kør** `node --test electron/securedIpc.test.cjs electron/accountReferences.test.cjs electron/sharedErasure.test.cjs`. Forventet: FAIL.
-- [ ] **Step 3: Implementér** koblingen:
+- [x] **Step 2: Kør** `node --test electron/securedIpc.test.cjs electron/accountReferences.test.cjs electron/sharedErasure.test.cjs`. Forventet: FAIL.
+- [x] **Step 3: Implementér** koblingen:
   - `getStore` for `_shared` som `linksStore`, med `FEEDBACK_UNAVAILABLE` når drevet er væk.
   - `readTeamKey` via `storeFor(registeredTeamDir(...).directory).getAsync(key, { skipCache: true })`.
   - `readSharedKey` via den delte store.
   - IPC-handlere bruger `await authService.currentAsync(event.sender.id)` som aktør.
   - Broadcast af `guide-feedback:changed`, når nøglen ændres på disken, og i listen ved genforbindelse (linje 1213).
-- [ ] **Step 4: Kør** samme kommandoer og `node --check electron/main.cjs electron/preload.cjs`. Forventet: PASS.
-- [ ] **Step 5: Commit** `Wire the guide feedback service into main, preload and erasure`.
+- [x] **Step 4: Kør** samme kommandoer og `node --check electron/main.cjs electron/preload.cjs`. Forventet: PASS.
+- [x] **Step 5: Commit** `Wire the guide feedback service into main, preload and erasure`.
 
 ## Fase 2 - appen
 
@@ -155,17 +155,17 @@
   - `HubNotificationsValue.feedback: { toHandle; mine; loaded; command }`, så skærmene genbruger samme data.
 - `settled` i `useHubNotificationItems` venter også på `feedback.loaded`.
 
-- [ ] **Step 1: Skriv de fejlende tests:**
+- [x] **Step 1: Skriv de fejlende tests:**
   - `validateFeedbackInput enforces the shared limits`.
   - `useGuideFeedback reloads on change, keeps last data on error, sets loaded after a failed first read` (samme React-mock som `useLibraryAccessFeed.test.ts`).
   - **`buildHubNotificationItems`:**
     - én `feedback-${id}` pr. åben sag med `notify: true`, og ingen ved `notify: false` eller `in-review`.
     - `feedback-decided-${id}-fixed|rejected` for egne sager lukket inden for 14 dage, med begrundelsen i teksten ved afvisning.
     - Målet er `{ view: 'guides' | 'knowledge', params: { tab: 'review' } }` for modtager og `{ view, params: { itemId: guideId } }` for afsender.
-- [ ] **Step 2: Kør** `npx.cmd vitest run src/lib/guideFeedback.test.ts src/hooks/useGuideFeedback.test.ts src/lib/hubNotifications.test.ts`. Forventet: FAIL.
-- [ ] **Step 3: Implementér.** Tekster på fire sprog med `pick`-mønstret i `hubNotifications.ts`.
-- [ ] **Step 4: Kør** samme kommando og `npx.cmd tsc -b`. Forventet: PASS.
-- [ ] **Step 5: Commit** `Load guide feedback and notify recipients and reporters`.
+- [x] **Step 2: Kør** `npx.cmd vitest run src/lib/guideFeedback.test.ts src/hooks/useGuideFeedback.test.ts src/lib/hubNotifications.test.ts`. Forventet: FAIL.
+- [x] **Step 3: Implementér.** Tekster på fire sprog med `pick`-mønstret i `hubNotifications.ts`.
+- [x] **Step 4: Kør** samme kommando og `npx.cmd tsc -b`. Forventet: PASS.
+- [x] **Step 5: Commit** `Load guide feedback and notify recipients and reporters`.
 
 ### Opgave 5: Meld fejl i fremviseren
 
@@ -177,11 +177,11 @@
 - Forbruger: `useHubNotifications().feedback.command` og `validateFeedbackInput` fra opgave 4.
 - Producerer: `GuideViewer`-props `feedbackTarget?: { library: 'guides' | 'knowledge'; ownerTeamCode: string; recipientLabel: string }`. Uden den vises intet flag (fx i browser-dev).
 
-- [ ] **Step 1: Implementér flag og knap.**
+- [x] **Step 1: Implementér flag og knap.**
   - Ved guides med trin vises et lille flag ved hvert trin, når man holder musen over det, eller når trinnet har fokus med tastaturet (`data-guide-step-id`). Klik åbner dialogen med trinnet valgt.
   - Ved Word-guides vises knappen "Meld fejl eller foreslå ændring" i toppen ved siden af de andre knapper.
   - Begge vises også for guides fra andre teams (`viewTeamCode`) og delte guides (`ownerTeamCode: '_shared'`).
-- [ ] **Step 2: Implementér dialogen** som i skitsen:
+- [x] **Step 2: Implementér dialogen** som i skitsen:
   - de tre typer,
   - trin (vist, ikke redigerbart) eller "Citér sætningen",
   - kommentar,
@@ -189,8 +189,8 @@
   - "Sendes til <modtager>".
 
   `Send` er deaktiveret, til `validateFeedbackInput` er ok. Ved `FEEDBACK_LIMIT` vises en venlig besked.
-- [ ] **Step 3: Kør** `npx.cmd tsc -b` og `npx.cmd vitest run src/lib src/components`. Forventet: PASS.
-- [ ] **Step 4: Commit** `Let readers report a guide step or quote from the viewer`.
+- [x] **Step 3: Kør** `npx.cmd tsc -b` og `npx.cmd vitest run src/lib src/components`. Forventet: PASS.
+- [x] **Step 4: Commit** `Let readers report a guide step or quote from the viewer`.
 
 ### Opgave 6: "Fejl og forslag til dine guides" i Review og kladder
 
@@ -205,16 +205,16 @@
   - `groupFeedbackForQueue(items, library): Array<{ guideId: string; guideTitle: string; items: GuideFeedback[] }>` i `src/lib/guideFeedback.ts`. Nyeste først, og `in-review` efter `open`.
   - `onFixGuide(guideId: string, items: GuideFeedback[])`, som opgave 7 bruger.
 
-- [ ] **Step 1: Skriv den fejlende test** `groupFeedbackForQueue groups by guide, filters by library and keeps the stored title for a renamed guide` (Review-fokus 3).
-- [ ] **Step 2: Kør** `npx.cmd vitest run src/lib/guideFeedback.test.ts`. Forventet: FAIL.
-- [ ] **Step 3: Implementér.**
+- [x] **Step 1: Skriv den fejlende test** `groupFeedbackForQueue groups by guide, filters by library and keeps the stored title for a renamed guide` (Review-fokus 3).
+- [x] **Step 2: Kør** `npx.cmd vitest run src/lib/guideFeedback.test.ts`. Forventet: FAIL.
+- [x] **Step 3: Implementér.**
   - Sektionen viser antal i overskriften. Hvert kort har guide, trin eller citat, type, kommentar, ny tekst, afsender med team og tid, samt "Ret guiden" og "Afvis".
   - Sager i `in-review` viser "Under rettelse".
   - "Afvis" åbner en dialog med et begrundelsesfelt, der skal udfyldes (1 til 500 tegn).
   - Sektionen er skjult, når listen er tom.
   - Knappen "Review og kladder" viser et tal, når der er åbne sager.
-- [ ] **Step 4: Kør** samme test og `npx.cmd tsc -b`. Forventet: PASS.
-- [ ] **Step 5: Commit** `Show guide feedback to the people who handle it`.
+- [x] **Step 4: Kør** samme test og `npx.cmd tsc -b`. Forventet: PASS.
+- [x] **Step 5: Commit** `Show guide feedback to the people who handle it`.
 
 ### Opgave 7: "Ret guiden" via normalt review
 
@@ -228,12 +228,12 @@
   - `GuideEditor`-prop `feedbackPanel?: { items: GuideFeedback[]; selectedIds: string[]; onToggle(id: string): void }`.
   - `fixPlan(guideId, items, reviewRequests, userEmail): { kind: 'new' } | { kind: 'existing'; request: GuideReviewRequest } | { kind: 'blocked' }` i `src/lib/guideFeedback.ts`.
 
-- [ ] **Step 1: Skriv de fejlende tests for `fixPlan`:**
+- [x] **Step 1: Skriv de fejlende tests for `fixPlan`:**
   - ingen åben revision giver `new`.
   - egen `draft` eller `changes_requested` giver `existing`.
   - en andens revision eller én i `pending` giver `blocked`.
-- [ ] **Step 2: Kør** `npx.cmd vitest run src/lib/guideFeedback.test.ts`. Forventet: FAIL.
-- [ ] **Step 3: Implementér.**
+- [x] **Step 2: Kør** `npx.cmd vitest run src/lib/guideFeedback.test.ts`. Forventet: FAIL.
+- [x] **Step 3: Implementér.**
   - "Ret guiden" følger `fixPlan`:
     - `new` åbner editoren for guiden med `feedbackPanel`.
     - `existing` åbner den eksisterende anmodning som `handleEditReviewRequest` gør i dag.
@@ -241,12 +241,13 @@
   - Sidepanelet viser alle åbne sager på guiden med afkrydsning (de valgte er forvalgt) og fremhæver de berørte trin.
   - Ved indsendelse til review sættes `feedbackIds` på `GuideReviewRequest`, og der sendes `start-fix { feedbackId, reviewRequestId, reviewTeamCode: <aktivt team> }` for hver valgt sag.
   - Når en anmodning med `feedbackIds` godkendes (`approveInBackground`/`closeApprovedReview`), sendes `mark-fixed` for hver sag. Fejl logges kun, for afstemningen i main lukker sagen senere.
-- [ ] **Step 4: Kør** `npx.cmd vitest run src/lib src/views` og `npx.cmd tsc -b`. Forventet: PASS.
-- [ ] **Step 5: Commit** `Fix a guide from feedback through the normal review`.
+- [x] **Step 4: Kør** `npx.cmd vitest run src/lib src/views` og `npx.cmd tsc -b`. Forventet: PASS.
+- [x] **Step 5: Commit** `Fix a guide from feedback through the normal review`.
 
 ## Fase 3 - samlet kontrol
 
-- [ ] **Fuld test:** `npx.cmd tsc -b`, `node --test --test-concurrency=4 electron/*.test.cjs` og `npx.cmd vitest run`. Den kendte `assistantWorker`-timeout køres igen alene, før den regnes som fejl.
+- [x] **Fuld test:** `npx.cmd tsc -b`, `node --test --test-concurrency=4 electron/*.test.cjs` og `npx.cmd vitest run`. Den kendte `assistantWorker`-timeout køres igen alene, før den regnes som fejl.
+  - Resultat 07.12: tsc 0 fejl, node 1381/1381, vitest 1987 bestået (1 sprunget over).
 - [ ] **Afprøvning i hånden** med dev-profilen mod en lokal kopi af M:-data og to brugere i to teams:
   - meld fejl på et trin og på en Word-guide, også fra en guide under "Fra andre teams",
   - modtageren får notifikation, og sagen står i "Review og kladder",
@@ -254,5 +255,6 @@
   - godkend, se sagen blive rettet, og se afsenderen få besked,
   - afvis en anden sag med begrundelse.
 - [ ] **Side om side:** godkend en review-anmodning med `feedbackIds` i 1.7.0, og se 1.7.2 lukke sagen ved næste opslag.
-- [ ] **Changelog** for 1.7.2 i `src/lib/changelog.ts` (dansk).
-- [ ] **Opdater** `plans/development-1.7.2.md` fase 2 med resultatet.
+- [x] **Changelog** for 1.7.2 i `src/lib/changelog.ts` (dansk).
+- [x] **Opdater** `plans/development-1.7.2.md` fase 2 med resultatet.
+- [ ] **Rest fra den samlede review (lagt til side):** en review-anmodning gemt offline og godkendt i 1.7.0 lukker ikke sagen; afstemning sker kun ved snapshot; ingen tests af koblingen i GuideLibrary; finsk mangler `lt()`-regel for Guide Admin; "Ret guiden" bruger sagens gemte `sharedWithTeamCodes`.
