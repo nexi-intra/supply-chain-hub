@@ -257,4 +257,5 @@
 - [ ] **Side om side:** godkend en review-anmodning med `feedbackIds` i 1.7.0, og se 1.7.2 lukke sagen ved næste opslag.
 - [x] **Changelog** for 1.7.2 i `src/lib/changelog.ts` (dansk).
 - [x] **Opdater** `plans/development-1.7.2.md` fase 2 med resultatet.
-- [ ] **Rest fra den samlede review (lagt til side):** en review-anmodning gemt offline og godkendt i 1.7.0 lukker ikke sagen; afstemning sker kun ved snapshot; ingen tests af koblingen i GuideLibrary; finsk mangler `lt()`-regel for Guide Admin; "Ret guiden" bruger sagens gemte `sharedWithTeamCodes`.
+- [ ] **Rest fra den samlede review (lagt til side):** en review-anmodning gemt offline og godkendt i 1.7.0 lukker ikke sagen; afstemning sker kun ved snapshot; finsk mangler `lt()`-regel for Guide Admin; "Ret guiden" bruger sagens gemte `sharedWithTeamCodes`.
+- [x] **Tests af koblingen i Guide Bibliotek** (08.12): de tre trin er flyttet til `src/lib/guideFeedbackFlow.ts` med 17 tests i `guideFeedbackFlow.test.ts`. Fejlmeldinger lægges til en eksisterende review-anmodning uden at erstatte de gamle, `start-fix` sendes først efter anmodningen er gemt, og `mark-fixed` sendes kun efter godkendelsen er skrevet. Kontrolleret ved at indføre hver af de tre fejl med vilje: testene fejlede alle tre gange.

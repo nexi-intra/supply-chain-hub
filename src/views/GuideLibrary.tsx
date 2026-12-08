@@ -41,6 +41,7 @@ import type { RegisteredTeam } from '@/lib/electronRegistryBridge'
 import { getUserRole, type UserRole } from '@/lib/userRoles'
 import { canReviewGuideRequest, hasGuideReviewConflict, isGuideReviewAlreadyApplied, isOpenGuideReview } from '@/lib/guideReview'
 import { FEEDBACK_RECIPIENT_LABELS, feedbackOwnerTeamCode, feedbackRecipientLabel, fixPlan, splitFeedbackByHub, type GuideFeedback } from '@/lib/guideFeedback'
+import { closeReviewThenMarkFixed, feedbackIdsForRequest, saveReviewThenStartFix, tickedOpenFeedbackIds } from '@/lib/guideFeedbackFlow'
 import { removeFromKvArray, upsertInKvArray } from '@/lib/kvArrays'
 import { fileStorage } from '@/lib/fileStorage'
 
@@ -529,48 +530,22 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     return saved
   }
 
-  /**
-   * Links the reports to the review request once it is on the shared drive: main reads the request from there, so
-   * `start-fix` sent before the write would fail. A report that cannot be linked simply stays open.
-   */
-  const startFeedbackFix = async (feedbackIds: string[], reviewRequestId: string, reviewTeamCode: string | undefined) => {
-    let failed = false
-    for (const feedbackId of feedbackIds) {
-      try {
-        if (!reviewTeamCode) throw new Error('The active team is not known')
-        await feedback.command({ type: 'start-fix', feedbackId, reviewRequestId, reviewTeamCode })
-      } catch (error) {
-        failed = true
-        console.error('Could not link the guide feedback to the review request:', feedbackId, error)
-      }
-    }
-    if (failed) toast.info(t.guideLibrary.feedbackQueue.startFixFailed)
-  }
-
   /** Sends the fix to review with the ticked reports, and links them once the request is saved. */
   const submitFixInBackground = (request: GuideReviewRequest, draft: GuideDraft, feedbackIds: string[]) => {
-    const reviewTeamCode = currentTeamCode
-    void submitReviewInBackground(request, draft).then((saved) => {
-      if (saved && feedbackIds.length > 0) void startFeedbackFix(feedbackIds, request.id, reviewTeamCode)
-    })
-  }
-
-  /** `mark-fixed` for each report an approved request fixed. Errors are only logged: main closes them when it reconciles. */
-  const markFeedbackFixed = async (request: GuideReviewRequest) => {
-    for (const feedbackId of request.feedbackIds || []) {
-      try {
-        await feedback.command({ type: 'mark-fixed', feedbackId })
-      } catch (error) {
-        console.error('Could not mark the guide feedback as fixed:', feedbackId, error)
-      }
-    }
+    void saveReviewThenStartFix({
+      save: () => submitReviewInBackground(request, draft),
+      send: feedback.command,
+      feedbackIds,
+      reviewRequestId: request.id,
+      reviewTeamCode: currentTeamCode,
+    }).then(({ linkFailed }) => { if (linkFailed) toast.info(t.guideLibrary.feedbackQueue.startFixFailed) })
   }
 
   const handleSaveGuide = async (guide: Guide, changeNote: string | undefined, draft: GuideDraft): Promise<boolean> => {
     const now = Date.now()
     const displayName = usersByEmail?.[userEmail]?.fullName || userEmail
-    // The ticked reports in the "Ret guiden" panel that are still open.
-    const fixedFeedbackIds = feedbackFix ? feedbackFix.selectedIds.filter((id) => feedbackFixItems.some((item) => item.id === id)) : []
+    const fixedFeedbackIds = feedbackFix ? tickedOpenFeedbackIds(feedbackFix.selectedIds, feedbackFixItems) : []
+    const feedbackIds = feedbackIdsForRequest(editingReviewRequest?.feedbackIds, fixedFeedbackIds)
 
     if (editingReviewRequest) {
       // Rebase ved gen-indsendelse af en opdatering: sammenligningsgrundlaget
@@ -608,7 +583,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
         reviewerEditedAt: editingAsReviewer ? now : editingReviewRequest.reviewerEditedAt,
         reviewedBy: undefined,
         reviewedAt: undefined,
-        ...(fixedFeedbackIds.length > 0 ? { feedbackIds: [...new Set([...(editingReviewRequest.feedbackIds || []), ...fixedFeedbackIds])] } : {}),
+        ...(feedbackIds ? { feedbackIds } : {}),
       }
       submitFixInBackground(updated, draft, fixedFeedbackIds)
       toast.success(editingAsReviewer
@@ -647,7 +622,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
       submittedAt: now,
       updatedAt: now,
       changeNote,
-      ...(fixedFeedbackIds.length > 0 ? { feedbackIds: fixedFeedbackIds } : {}),
+      ...(feedbackIds ? { feedbackIds } : {}),
     }
     submitFixInBackground(request, draft, fixedFeedbackIds)
     toast.success(lt(language === 'da' ? 'Guiden er sendt til review' : language === 'fi' ? 'Opas lähetettiin tarkistettavaksi' : language === 'sv' ? 'Guiden skickades till granskning' : 'Guide submitted for review'))
@@ -905,8 +880,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   /** Sidste trin af en godkendelse. Fejler lukningen (flaky drev), er nyt tryk paa Godkend sikkert, da godkendelse er idempotent. */
   const closeApprovedReview = async (request: GuideReviewRequest): Promise<void> => {
     try {
-      await updateReviewRequest({ ...request, status: 'approved', reviewedBy: userEmail, reviewedAt: Date.now(), updatedAt: Date.now() })
-      void markFeedbackFixed(request)
+      await closeReviewThenMarkFixed({
+        close: () => updateReviewRequest({ ...request, status: 'approved', reviewedBy: userEmail, reviewedAt: Date.now(), updatedAt: Date.now() }),
+        send: feedback.command,
+        feedbackIds: request.feedbackIds,
+      })
     } catch (error) {
       console.error('Godkendelsen slog igennem, men anmodningen kunne ikke lukkes:', error)
       toast.error(lt(language === 'da' ? 'Guiden er godkendt, men anmodningen kunne ikke markeres som afsluttet. Tryk Godkend igen for at afslutte den.' : language === 'fi' ? 'Opas hyväksyttiin, mutta pyyntöä ei voitu merkitä valmiiksi. Paina Hyväksy uudelleen.' : language === 'sv' ? 'Guiden godkändes, men begäran kunde inte markeras som slutförd. Tryck på Godkänn igen för att slutföra den.' : 'The guide was approved, but the request could not be marked as completed. Press Approve again to finish it.'))
