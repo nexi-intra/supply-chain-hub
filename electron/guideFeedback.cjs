@@ -5,6 +5,7 @@ const crypto = require('node:crypto')
 const { LIBRARIES, KINDS } = require('./libraryKeys.cjs')
 const { guideAccessIds } = require('./guideGrants.cjs')
 const { SHARED_OWNER, OPEN, DAY, FROM, list, normalize, same, strings, findUser, isHomeManager, handlerTeams, canHandle, notifies, canApprove, reconcile, prune } = require('./guideFeedbackRules.cjs')
+const { aliasFor, DELETED_NAME } = require('./sharedErasure.cjs')
 
 const KEY = 'guide-feedback'
 const ADMINS_KEY = 'guide-admin-emails'
@@ -16,6 +17,9 @@ const OPEN_PER_PERSON = 5
 const OPERATION_LIMIT = 500
 const RETRIES = 3
 const MINE_CLOSED_DAYS = 30
+// The registry directory must list at least this many people before anyone missing from it is pseudonymised.
+const MIN_DIRECTORY = 2
+const ALIAS_DOMAIN = '@slettet.invalid'
 const FIELDS = {
   create: ['library', 'ownerTeamCode', 'guideId', 'stepId', 'quote', 'feedbackType', 'comment', 'proposedText'],
   'start-fix': ['feedbackId', 'reviewRequestId', 'reviewTeamCode'],
@@ -107,7 +111,11 @@ function locate(guide, cmd) {
   fail('FEEDBACK_INVALID', 'The step does not exist')
 }
 
-function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, listTeams, now = Date.now, makeId = crypto.randomUUID, onChanged } = {}) {
+/**
+ * `listKnownEmails(options)` gives every e-mail in the registry's user directory (a Set or other iterable); `{ fresh: true }`
+ * asks for a read that bypasses any cache. Without it, or when it fails, no one is pseudonymised.
+ */
+function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, listTeams, listKnownEmails, now = Date.now, makeId = crypto.randomUUID, onChanged } = {}) {
   if ([getStore, readTeamKey, readSharedKey, listTeams].some(dependency => typeof dependency !== 'function')) throw new TypeError('Invalid guide feedback service dependencies')
 
   /** Reads team and shared keys once per command or snapshot. A failing read is FEEDBACK_UNAVAILABLE; an unregistered team has no data. */
@@ -248,9 +256,51 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     return next
   }
 
-  /** Writes with compare-and-set; closed reports past their time are dropped on every write. Returns false on a conflict. */
-  async function write(store, actual, data, at) {
+  /** The registry's e-mails in lower case; null when the directory cannot be read or is too small to trust. */
+  async function knownEmails(options) {
+    if (typeof listKnownEmails !== 'function') return null
+    try {
+      const value = await listKnownEmails(options)
+      if (!value || typeof value === 'string' || typeof value[Symbol.iterator] !== 'function') return null
+      const known = new Set([...value].filter(email => typeof email === 'string').map(normalize).filter(Boolean))
+      return known.size >= MIN_DIRECTORY ? known : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * People erased or renamed on a client that does not know this key (1.7.0) are still named here. Every e-mail that is
+   * no longer in the registry becomes the same pseudonym `eraseSharedUserData` uses, and their reports lose the name.
+   * A miss in a cached directory is confirmed with a fresh read; the acting user and existing pseudonyms are never touched.
+   */
+  async function sweepUnknown(data, actorEmail) {
+    const candidate = value => typeof value === 'string' && value.includes('@') && !normalize(value).endsWith(ALIAS_DOMAIN) && normalize(value) !== actorEmail
+    const emails = [...data.items.flatMap(item => [item.reporterEmail, item.resolvedBy]), ...data.operations.map(operation => operation.actorEmail)]
+    const candidates = [...new Set(emails.filter(candidate).map(normalize))]
+    if (candidates.length === 0) return
+    let known = await knownEmails()
+    if (known && candidates.some(email => !known.has(email))) known = await knownEmails({ fresh: true })
+    if (!known) return
+    const gone = value => candidate(value) && !known.has(normalize(value))
+    if (!candidates.some(gone)) return
+    data.items = data.items.map(item => {
+      if (!gone(item.reporterEmail) && !gone(item.resolvedBy)) return item
+      const next = { ...item }
+      if (gone(item.reporterEmail)) Object.assign(next, { reporterEmail: aliasFor(normalize(item.reporterEmail)), reporterName: DELETED_NAME })
+      if (gone(item.resolvedBy)) next.resolvedBy = aliasFor(normalize(item.resolvedBy))
+      return next
+    })
+    data.operations = data.operations.map(operation => gone(operation.actorEmail) ? { ...operation, actorEmail: aliasFor(normalize(operation.actorEmail)) } : operation)
+  }
+
+  /**
+   * Writes with compare-and-set; closed reports past their time are dropped and people no longer in the registry are
+   * pseudonymised on every write. Returns false on a conflict.
+   */
+  async function write(store, actual, data, at, actorEmail) {
     data.items = prune(data.items, Date.parse(at))
+    await sweepUnknown(data, actorEmail)
     try {
       await store.updateAsync(KEY, { op: 'compareAndSet', expected: actual, value: data })
     } catch (error) {
@@ -282,7 +332,7 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
       const at = stamp()
       const result = await apply(ctx, data, cmd, prepared, at)
       data.operations = [...data.operations, { id: cmd.operationId, actorEmail: ctx.email, fingerprint, at, feedbackId: result.id }].slice(-OPERATION_LIMIT)
-      if (await write(store, actual, data, at)) return publicItem(result)
+      if (await write(store, actual, data, at, ctx.email)) return publicItem(data.items.find(item => item.id === result.id) || result)
       if (attempt >= RETRIES - 1) fail('FEEDBACK_CONFLICT', 'The feedback changed while saving')
     }
   }
@@ -320,7 +370,7 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
       data = structuredClone(readData(actual))
       const at = stamp()
       // A snapshot that keeps losing the race still shows the reconciled view; the next one saves it.
-      if (!(await reconcileAll(ctx, data, at)) || await write(store, actual, data, at) || attempt >= RETRIES - 1) break
+      if (!(await reconcileAll(ctx, data, at)) || await write(store, actual, data, at, ctx.email) || attempt >= RETRIES - 1) break
     }
     const toHandle = []
     for (const item of data.items) {

@@ -1068,11 +1068,31 @@ app.whenReady().then(() => {
     if (!guideFeedbackStore || guideFeedbackStore.dataDir !== directory) guideFeedbackStore = createSharedStore(directory)
     return guideFeedbackStore
   }
+  // The registry's user directory for guide feedback's sweep of people erased or renamed on 1.7.0 clients. Read without
+  // blocking the main thread and kept for a minute; `fresh` confirms a miss before anyone is pseudonymised.
+  let knownEmailsCache = null
+  const listKnownEmails = async ({ fresh = false } = {}) => {
+    const root = platformRoot
+    if (!fresh && knownEmailsCache && knownEmailsCache.root === root && Date.now() - knownEmailsCache.at < 60000) return knownEmailsCache.emails
+    // A rename on another PC writes the new e-mail into guide-feedback before the directory. While a migration is not
+    // committed the sweep is skipped; checked before the directory read, so a committed one is already in it.
+    if (fresh && (!accountService || await accountService.statusAsync({ role: 'creator' }))) throw new Error('Account migration in progress')
+    const directory = JSON.parse(await fsp.readFile(registry.userDirectoryPath(root), 'utf8'))
+    if (!directory || typeof directory !== 'object' || Array.isArray(directory)) throw new Error('Invalid user directory')
+    const emails = new Set(Object.keys(directory).map(email => email.trim().toLowerCase()).filter(Boolean))
+    try {
+      const creatorEmail = registry.getCreatorEmail(root)
+      if (creatorEmail) emails.add(String(creatorEmail).trim().toLowerCase())
+    } catch { /* the directory alone decides */ }
+    knownEmailsCache = { root, at: Date.now(), emails }
+    return emails
+  }
   const guideFeedback = createGuideFeedbackService({
     getStore: guideFeedbackStoreFor,
     readTeamKey: (folderName, key) => storeFor(registeredTeamDir(platformRoot, registry.listTeams(platformRoot), folderName).directory).getAsync(key, { skipCache: true }),
     readSharedKey: key => guideFeedbackStoreFor().getAsync(key, { skipCache: true }),
     listTeams: () => registry.listTeams(platformRoot),
+    listKnownEmails,
     onChanged: () => broadcast('guide-feedback:changed'),
   })
   ipcMain.handle('guide-feedback:snapshot', async event => guideFeedback.snapshot(await authService.currentAsync(event.sender.id)))

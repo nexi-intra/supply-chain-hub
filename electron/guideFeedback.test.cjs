@@ -66,7 +66,7 @@ function fixture(t) {
   }])
   let ids = 0
   const changes = []
-  const hooks = { failRead: null, beforeUpdate: null, listTeams: null, failGet: false }
+  const hooks = { failRead: null, beforeUpdate: null, listTeams: null, failGet: false, knownEmails: null, directoryReads: [] }
   const readFailure = () => Object.assign(new Error('EIO: synthetic read failure'), { code: 'EIO' })
   const failing = folderName => { if (hooks.failRead === folderName) throw readFailure() }
   const service = createGuideFeedbackService({
@@ -80,6 +80,12 @@ function fixture(t) {
     readTeamKey: async (folderName, key) => { failing(folderName); return stores[folderName].getAsync(key, { skipCache: true }) },
     readSharedKey: async key => { failing('_shared'); return stores._shared.getAsync(key, { skipCache: true }) },
     listTeams: () => hooks.listTeams ? hooks.listTeams() : [{ teamId: 'a', folderName: 'A' }, { teamId: 'b', folderName: 'B' }],
+    // No registry directory unless a test sets one, so the sweep of unknown people stays off.
+    listKnownEmails: async options => {
+      hooks.directoryReads.push(options?.fresh === true ? 'fresh' : 'cached')
+      if (!hooks.knownEmails) throw readFailure()
+      return hooks.knownEmails(options)
+    },
     now: () => NOW, makeId: () => `fb-${++ids}`, onChanged: keys => { changes.push(keys) },
   })
   const stored = () => stores._shared.get(KEY, { skipCache: true })
@@ -592,4 +598,93 @@ test('a concurrent write is retried via compareAndSet', async t => {
   assert.deepEqual(f.stored().items.map(entry => [entry.id, entry.status]), [[item.id, 'rejected'], ['concurrent', 'open']])
   f.hooks.beforeUpdate = () => { f.stores._shared.set(KEY, { ...f.stored(), operations: [...f.stored().operations, { id: `other-${++attempts}`, actorEmail: 'x@example.test', fingerprint: 'x', at: 'x', feedbackId: 'x' }] }) }
   await assert.rejects(f.service.command(manager, act('mark-fixed', { feedbackId: 'concurrent' })), code('FEEDBACK_CONFLICT'))
+})
+
+const { aliasFor, DELETED_NAME } = require('./sharedErasure.cjs')
+const EVERYONE = ['colleague', 'other', 'reader', 'stranger', 'owner', 'admin', 'manager', 'legacy', 'flagged', 'hubboss', 'amanager', 'aadmin', 'creator'].map(name => `${name}@example.test`)
+const directoryWithout = (...gone) => async () => new Set(EVERYONE.filter(email => !gone.includes(email)).map(email => email.toUpperCase()))
+
+test('a reporter, resolver or actor no longer in the registry is pseudonymised on the next write', async t => {
+  const f = fixture(t)
+  const erased = await f.service.command(reader, report())
+  const resolved = await f.service.command(colleague, report({ stepId: 't2' }))
+  await f.service.command(manager, act('reject', { feedbackId: resolved.id, reason: 'Already correct' }))
+  const kept = await f.service.command(colleague, report({ stepId: 't3' }))
+  // A 1.7.0 client erased the reader and the manager (or changed their e-mail) without knowing this key.
+  f.hooks.knownEmails = directoryWithout('reader@example.test', 'manager@example.test')
+  f.changes.length = 0
+  await f.service.command(guideAdmin, act('reject', { feedbackId: kept.id, reason: 'Fine as it is' }))
+  const byId = Object.fromEntries(f.stored().items.map(item => [item.id, item]))
+  assert.equal(byId[erased.id].reporterEmail, aliasFor('reader@example.test'))
+  assert.equal(byId[erased.id].reporterName, DELETED_NAME)
+  assert.equal(byId[erased.id].comment, 'The number is wrong')
+  assert.equal(byId[resolved.id].resolvedBy, aliasFor('manager@example.test'))
+  // Known people stay as they are.
+  assert.equal(byId[resolved.id].reporterEmail, 'colleague@example.test')
+  assert.equal(byId[resolved.id].reporterName, 'Synthetic Colleague')
+  assert.equal(byId[kept.id].reporterName, 'Synthetic Colleague')
+  assert.equal(byId[kept.id].resolvedBy, 'admin@example.test')
+  assert.deepEqual(f.stored().operations.map(operation => operation.actorEmail), [
+    aliasFor('reader@example.test'), 'colleague@example.test', aliasFor('manager@example.test'), 'colleague@example.test', 'admin@example.test',
+  ])
+  const text = JSON.stringify(f.stored()).toLowerCase()
+  for (const gone of ['reader@example.test', 'manager@example.test', 'synthetic reader']) assert.ok(!text.includes(gone), gone)
+  assert.deepEqual(f.changes, [[KEY]])
+  // The pseudonyms are left alone by later writes.
+  const before = structuredClone(f.stored().items)
+  await f.service.command(colleague, report())
+  assert.deepEqual(f.stored().items.slice(0, 3), before)
+})
+
+test('the acting user is never pseudonymised, and the reconciling write in a snapshot sweeps too', async t => {
+  const f = fixture(t)
+  const item = await f.service.command(reader, report())
+  const other = await f.service.command(colleague, report())
+  await f.service.command(manager, fix(item.id))
+  // Neither the reader nor the colleague is in the directory, but the reader is the one acting now.
+  f.hooks.knownEmails = directoryWithout('reader@example.test', 'colleague@example.test')
+  f.stores.B.set('guide-review-requests', [request('rr1', 'g1', { status: 'approved', reviewedBy: 'manager@example.test' })])
+  const snapshot = await f.service.snapshot(reader)
+  const byId = Object.fromEntries(f.stored().items.map(entry => [entry.id, entry]))
+  assert.deepEqual([byId[item.id].status, byId[item.id].reporterEmail, byId[item.id].reporterName], ['fixed', 'reader@example.test', 'Synthetic Reader'])
+  assert.deepEqual([byId[other.id].reporterEmail, byId[other.id].reporterName], [aliasFor('colleague@example.test'), DELETED_NAME])
+  assert.deepEqual(snapshot.mine.map(entry => entry.id), [item.id])
+  assert.equal(f.stored().operations.filter(operation => operation.actorEmail === 'reader@example.test').length, 1)
+})
+
+test('an empty, tiny, failing or stale directory pseudonymises no one', async t => {
+  const f = fixture(t)
+  await f.service.command(reader, report())
+  const resolved = await f.service.command(colleague, report())
+  await f.service.command(manager, act('reject', { feedbackId: resolved.id, reason: 'No' }))
+  const unchanged = () => f.stored().items.map(({ reporterEmail, reporterName, resolvedBy }) => ({ reporterEmail, reporterName, resolvedBy }))
+  const original = unchanged()
+  const operations = () => f.stored().operations.slice(0, 3).map(operation => operation.actorEmail)
+  const directories = [
+    null,
+    async () => new Set(),
+    async () => new Set(['admin@example.test']),
+    async () => { throw new Error('EIO: synthetic directory failure') },
+    async () => ['', ' ', 42],
+    async () => 'reader@example.test',
+  ]
+  for (const directory of directories) {
+    f.hooks.knownEmails = directory
+    // Each round is two writes; rejecting its own report keeps the admin under the open report limit.
+    const created = await f.service.command(guideAdmin, report())
+    await f.service.command(guideAdmin, act('reject', { feedbackId: created.id, reason: 'Duplicate' }))
+    assert.deepEqual(unchanged().slice(0, 2), original, String(directory))
+    assert.deepEqual(operations(), ['reader@example.test', 'colleague@example.test', 'manager@example.test'], String(directory))
+  }
+  // A cached directory that misses someone created a moment ago is read again before anyone is pseudonymised.
+  f.hooks.directoryReads.length = 0
+  f.hooks.knownEmails = async options => options?.fresh ? new Set(EVERYONE) : (await directoryWithout('reader@example.test')())
+  await f.service.command(guideAdmin, report({ stepId: 't2' }))
+  assert.deepEqual(f.hooks.directoryReads, ['cached', 'fresh'])
+  assert.deepEqual(unchanged().slice(0, 2), original)
+  // With everyone known, the cached read is enough.
+  f.hooks.directoryReads.length = 0
+  f.hooks.knownEmails = async () => new Set(EVERYONE)
+  await f.service.command(guideAdmin, report({ stepId: 't3' }))
+  assert.deepEqual(f.hooks.directoryReads, ['cached'])
 })
