@@ -17,6 +17,9 @@ const OPEN_PER_PERSON = 5
 const OPERATION_LIMIT = 500
 const RETRIES = 3
 const MINE_CLOSED_DAYS = 30
+// Snapshots share team reads of these keys for a while; review requests are always read fresh for reconciliation.
+const TEAM_READ_MEMO_MS = 30000
+const MEMO_KEYS = new Set(['users', ADMINS_KEY, ...KINDS.map(kind => LIBRARIES[kind].items)])
 // The registry directory must list at least this many people before anyone missing from it is pseudonymised.
 const MIN_DIRECTORY = 2
 const ALIAS_DOMAIN = '@slettet.invalid'
@@ -115,23 +118,38 @@ function locate(guide, cmd) {
  * `listKnownEmails(options)` gives every e-mail in the registry's user directory (a Set or other iterable); `{ fresh: true }`
  * asks for a read that bypasses any cache. Without it, or when it fails, no one is pseudonymised.
  */
-function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, listTeams, listKnownEmails, now = Date.now, makeId = crypto.randomUUID, onChanged } = {}) {
+function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, listTeams, listKnownEmails, now = Date.now, makeId = crypto.randomUUID, onChanged, teamReadMemoMs = TEAM_READ_MEMO_MS } = {}) {
   if ([getStore, readTeamKey, readSharedKey, listTeams].some(dependency => typeof dependency !== 'function')) throw new TypeError('Invalid guide feedback service dependencies')
 
-  /** Reads team and shared keys once per command or snapshot. A failing read is FEEDBACK_UNAVAILABLE; an unregistered team has no data. */
-  function reader(registered) {
+  // Team reads shared across snapshots (MEMO_KEYS only). A failed read is forgotten at once.
+  const memo = new Map()
+  function remembered(teamCode, key) {
+    const id = `${teamCode}\n${key}`, at = now(), hit = memo.get(id)
+    if (hit && at >= hit.at && at - hit.at < teamReadMemoMs) return hit.value
+    const value = Promise.resolve().then(() => readTeamKey(teamCode, key))
+    memo.set(id, { at, value })
+    value.catch(() => { if (memo.get(id)?.value === value) memo.delete(id) })
+    return value
+  }
+
+  /**
+   * Reads team and shared keys once per command or snapshot. A failing read is FEEDBACK_UNAVAILABLE; an unregistered team has no data.
+   * A snapshot (`memoize`) may reuse a recent team read of the MEMO_KEYS; a command always reads fresh.
+   */
+  function reader(registered, memoize) {
     const cache = new Map()
     const load = (id, read) => {
       if (!cache.has(id)) cache.set(id, available(read, 'The guide data could not be read'))
       return cache.get(id)
     }
+    const teamRead = (teamCode, key) => memoize && MEMO_KEYS.has(key) ? remembered(teamCode, key) : readTeamKey(teamCode, key)
     return {
-      team: async (teamCode, key) => registered.includes(teamCode) ? load(`team\n${teamCode}\n${key}`, () => readTeamKey(teamCode, key)) : undefined,
+      team: async (teamCode, key) => registered.includes(teamCode) ? load(`team\n${teamCode}\n${key}`, () => teamRead(teamCode, key)) : undefined,
       shared: key => load(`shared\n${key}`, () => readSharedKey(key)),
     }
   }
 
-  async function context(actor) {
+  async function context(actor, { memoize = false } = {}) {
     if (!plain(actor) || typeof actor.email !== 'string' || !actor.email.trim() || !plain(actor.home) || typeof actor.home.folderName !== 'string' || !actor.home.folderName || !Array.isArray(actor.teams)) {
       fail('AUTH_REQUIRED', 'An authenticated employee is required')
     }
@@ -140,7 +158,7 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
     // The creator can open every hub; everyone else reads the hubs the auth actor lists.
     const memberTeamCodes = actor.teams.map(team => team?.folderName).filter(code => registered.includes(code))
     const teamCodes = creator ? registered : memberTeamCodes
-    const email = normalize(actor.email), homeTeamCode = actor.home.folderName, read = reader(registered)
+    const email = normalize(actor.email), homeTeamCode = actor.home.folderName, read = reader(registered, memoize)
     const homeUsers = await read.team(homeTeamCode, 'users')
     return {
       email, homeTeamCode, teamCodes, memberTeamCodes, registered, creator, homeUsers, read,
@@ -343,26 +361,25 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
    * registered (the platform folder may be briefly missing) or cannot be read leaves the report as it is.
    */
   async function reconcileAll(ctx, data, at) {
-    let changed = false
-    for (let index = 0; index < data.items.length; index++) {
-      const item = data.items[index]
-      if (item.status !== 'in-review' || !KINDS.includes(item.library) || typeof item.reviewTeamCode !== 'string' || !ctx.registered.includes(item.reviewTeamCode)) continue
+    // The teams' request lists are read in parallel; each list is read once per snapshot.
+    const updates = await Promise.all(data.items.map(async item => {
+      if (item.status !== 'in-review' || !KINDS.includes(item.library) || typeof item.reviewTeamCode !== 'string' || !ctx.registered.includes(item.reviewTeamCode)) return null
       let requests
       try {
         requests = await reviewRequests(ctx, item.library, item.reviewTeamCode)
       } catch (error) {
-        if (unavailable(error)) continue
+        if (unavailable(error)) return null
         throw error
       }
-      if (!Array.isArray(requests)) continue
-      const next = reconcile(item, findRequest(requests, item.reviewRequestId), at)
-      if (next) { data.items[index] = next; changed = true }
-    }
+      return Array.isArray(requests) ? reconcile(item, findRequest(requests, item.reviewRequestId), at) : null
+    }))
+    let changed = false
+    updates.forEach((next, index) => { if (next) { data.items[index] = next; changed = true } })
     return changed
   }
 
   async function snapshot(actor) {
-    const ctx = await context(actor)
+    const ctx = await context(actor, { memoize: true })
     const store = await getStore()
     let data
     for (let attempt = 0; ; attempt++) {
@@ -372,17 +389,18 @@ function createGuideFeedbackService({ getStore, readTeamKey, readSharedKey, list
       // A snapshot that keeps losing the race still shows the reconciled view; the next one saves it.
       if (!(await reconcileAll(ctx, data, at)) || await write(store, actual, data, at, ctx.email) || attempt >= RETRIES - 1) break
     }
-    const toHandle = []
-    for (const item of data.items) {
-      if (!OPEN.includes(item.status) || !KINDS.includes(item.library)) continue
+    const handled = await Promise.all(data.items.map(async item => {
+      if (!OPEN.includes(item.status) || !KINDS.includes(item.library)) return null
       // A report whose team cannot be read is left out; the other reports and `mine` still show.
       try {
         const facts = await handling(ctx, item)
-        if (canHandle(ctx, facts)) toHandle.push({ ...publicItem(item), notify: notifies(ctx, facts) })
+        return canHandle(ctx, facts) ? { ...publicItem(item), notify: notifies(ctx, facts) } : null
       } catch (error) {
         if (!unavailable(error)) throw error
+        return null
       }
-    }
+    }))
+    const toHandle = handled.filter(Boolean)
     const closedSince = now() - MINE_CLOSED_DAYS * DAY
     const mine = data.items.filter(item => same(item.reporterEmail, ctx.email) && (OPEN.includes(item.status) || Date.parse(item.resolvedAt) >= closedSince))
     return { toHandle, mine: mine.map(publicItem) }

@@ -103,24 +103,31 @@ describe('useGuideFeedback', () => {
     expect(feed.mine).toEqual([])
   })
 
-  it('keeps the newest read when an older one finishes last', async () => {
+  it('runs one read at a time, and changes during a read give exactly one more read', async () => {
     const { api, fireChanged } = stubApi()
     const pending: Array<(value: GuideFeedbackSnapshot) => void> = []
     api.snapshot.mockImplementation(() => new Promise(resolve => { pending.push(resolve) }))
     useGuideFeedback(ME)
     await flush()
     fireChanged()
+    fireChanged()
+    fireChanged()
+    await flush()
+    expect(pending).toHaveLength(1)
+    pending[0]({ toHandle: [{ ...item('f1'), notify: true }], mine: [] })
     await flush()
     expect(pending).toHaveLength(2)
     const fresh = item('f1', { status: 'in-review' })
     pending[1]({ toHandle: [{ ...fresh, notify: true }], mine: [] })
     await flush()
-    pending[0]({ toHandle: [{ ...item('f1'), notify: true }], mine: [] })
-    await flush()
+    expect(api.snapshot).toHaveBeenCalledTimes(2)
     expect(useGuideFeedback(ME).toHandle).toEqual([{ ...fresh, notify: true }])
+    fireChanged()
+    await flush()
+    expect(pending).toHaveLength(3)
   })
 
-  it('sends a command with a new operation id and reads the snapshot again', async () => {
+  it('sends a command with a new operation id and leaves the read to the change it announces', async () => {
     const { api } = stubApi()
     const feed = useGuideFeedback(ME)
     await flush()
@@ -130,10 +137,20 @@ describe('useGuideFeedback', () => {
     const sent = api.command.mock.calls[0][0]
     expect(sent).toMatchObject({ type: 'create', feedbackType: 'wrong', comment: 'Wrong menu' })
     expect(sent.operationId).toMatch(/^[A-Za-z0-9_-]{1,100}$/)
-    expect(api.snapshot).toHaveBeenCalledTimes(2)
+    expect(api.snapshot).toHaveBeenCalledTimes(1)
 
     await feed.command({ type: 'mark-fixed', feedbackId: 'f1' })
     expect(api.command.mock.calls[1][0].operationId).not.toBe(sent.operationId)
+  })
+
+  it('reads the snapshot again when a command fails', async () => {
+    const { api } = stubApi()
+    const feed = useGuideFeedback(ME)
+    await flush()
+    api.command.mockRejectedValueOnce(new Error('FEEDBACK_STATE'))
+    await expect(feed.command({ type: 'reopen', feedbackId: 'f1' })).rejects.toThrow('FEEDBACK_STATE')
+    await flush()
+    expect(api.snapshot).toHaveBeenCalledTimes(2)
   })
 
   it('stops listening when it unmounts', async () => {

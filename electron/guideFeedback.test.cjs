@@ -29,7 +29,7 @@ const act = (type, fields) => ({ operationId: `op-${++sequence}`, type, ...field
 const fix = (feedbackId, reviewRequestId = 'rr1', reviewTeamCode = 'B') => act('start-fix', { feedbackId, reviewRequestId, reviewTeamCode })
 const request = (id, guideId, fields = {}) => ({ id, guideId, guideTitle: 'Synthetic packing guide', action: 'update', status: 'pending', submittedBy: 'owner@example.test', submittedAt: 1, updatedAt: 1, ...fields })
 
-function fixture(t) {
+function fixture(t, options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sch-guide-feedback-test-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const stores = { _shared: createStore(path.join(root, '_shared')), A: createStore(path.join(root, 'A')), B: createStore(path.join(root, 'B')) }
@@ -66,7 +66,7 @@ function fixture(t) {
   }])
   let ids = 0
   const changes = []
-  const hooks = { failRead: null, beforeUpdate: null, listTeams: null, failGet: false, knownEmails: null, directoryReads: [] }
+  const hooks = { failRead: null, beforeUpdate: null, listTeams: null, failGet: false, knownEmails: null, directoryReads: [], teamReads: [], clock: NOW }
   const readFailure = () => Object.assign(new Error('EIO: synthetic read failure'), { code: 'EIO' })
   const failing = folderName => { if (hooks.failRead === folderName) throw readFailure() }
   const service = createGuideFeedbackService({
@@ -77,7 +77,7 @@ function fixture(t) {
         return stores._shared.updateAsync(key, operation)
       },
     }),
-    readTeamKey: async (folderName, key) => { failing(folderName); return stores[folderName].getAsync(key, { skipCache: true }) },
+    readTeamKey: async (folderName, key) => { hooks.teamReads.push(`${folderName}:${key}`); failing(folderName); return stores[folderName].getAsync(key, { skipCache: true }) },
     readSharedKey: async key => { failing('_shared'); return stores._shared.getAsync(key, { skipCache: true }) },
     listTeams: () => hooks.listTeams ? hooks.listTeams() : [{ teamId: 'a', folderName: 'A' }, { teamId: 'b', folderName: 'B' }],
     // No registry directory unless a test sets one, so the sweep of unknown people stays off.
@@ -86,7 +86,9 @@ function fixture(t) {
       if (!hooks.knownEmails) throw readFailure()
       return hooks.knownEmails(options)
     },
-    now: () => NOW, makeId: () => `fb-${++ids}`, onChanged: keys => { changes.push(keys) },
+    now: () => hooks.clock, makeId: () => `fb-${++ids}`, onChanged: keys => { changes.push(keys) },
+    // Most tests change team data between snapshots; the shared team read memo has its own test.
+    teamReadMemoMs: 0, ...options,
   })
   const stored = () => stores._shared.get(KEY, { skipCache: true })
   const editGuide = change => { const guides = stores.B.get('guides'); change(guides[0]); stores.B.set('guides', guides) }
@@ -687,4 +689,36 @@ test('an empty, tiny, failing or stale directory pseudonymises no one', async t 
   f.hooks.knownEmails = async () => new Set(EVERYONE)
   await f.service.command(guideAdmin, report({ stepId: 't3' }))
   assert.deepEqual(f.hooks.directoryReads, ['cached'])
+})
+
+test('snapshots share recent team reads of guides, Guide Admins and users; review requests and commands read fresh', async t => {
+  const f = fixture(t, { teamReadMemoMs: 30000 })
+  const reviewed = await f.service.command(colleague, report())
+  await f.service.command(manager, fix(reviewed.id))
+  const open = await f.service.command(colleague, report({ stepId: 't2' }))
+  f.hooks.teamReads.length = 0
+  const first = await f.service.snapshot(guideAdmin)
+  for (const key of ['B:users', 'B:guides', 'B:guide-admin-emails', 'B:guide-review-requests']) assert.ok(f.hooks.teamReads.includes(key), key)
+  assert.equal(new Set(f.hooks.teamReads).size, f.hooks.teamReads.length)
+  f.hooks.teamReads.length = 0
+  assert.deepEqual(await f.service.snapshot(guideAdmin), first)
+  assert.deepEqual(f.hooks.teamReads, ['B:guide-review-requests'])
+  f.hooks.teamReads.length = 0
+  await f.service.command(guideAdmin, act('reject', { feedbackId: open.id, reason: 'Already correct' }))
+  for (const key of ['B:users', 'B:guides', 'B:guide-admin-emails']) assert.ok(f.hooks.teamReads.includes(key), key)
+  f.hooks.clock += 30000
+  f.hooks.teamReads.length = 0
+  await f.service.snapshot(guideAdmin)
+  for (const key of ['B:users', 'B:guides', 'B:guide-admin-emails']) assert.ok(f.hooks.teamReads.includes(key), key)
+})
+
+test('a failed team read is not remembered by the next snapshot', async t => {
+  const f = fixture(t, { teamReadMemoMs: 30000 })
+  const item = await f.service.command(colleague, report())
+  f.hooks.failRead = 'B'
+  assert.deepEqual((await f.service.snapshot(guideAdmin).catch(error => error.code)), 'FEEDBACK_UNAVAILABLE')
+  f.hooks.failRead = null
+  f.hooks.teamReads.length = 0
+  assert.deepEqual((await f.service.snapshot(guideAdmin)).toHandle.map(entry => entry.id), [item.id])
+  assert.ok(f.hooks.teamReads.includes('B:users'))
 })
