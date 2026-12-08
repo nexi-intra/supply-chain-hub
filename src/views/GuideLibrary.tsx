@@ -1110,7 +1110,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
       feedbackTarget={viewGuide && feedbackOwner ? {
         library: kind,
         ownerTeamCode: feedbackOwner,
-        recipientLabel: feedbackRecipientLabel(viewGuide.responsibleEmail, usersByEmail, { responsible: lt(recipientLabels.responsible), admins: recipientLabels.admins }),
+        recipientLabel: feedbackRecipientLabel(viewGuide.responsibleEmail, usersByEmail, { responsible: lt(recipientLabels.responsible), admins: lt(recipientLabels.admins) }),
       } : undefined}
     />
   )
