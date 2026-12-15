@@ -1079,6 +1079,12 @@ test('a document\'s status in SAP: quantities and serial numbers SAP would not s
   assert.deepEqual(result.items, [{ item: 1, material: 'INT4100-3841-0', stockType: 'blocked', deleted: false, counted: null, zeroCount: false, serialCount: null, serials: null }])
 })
 
+test('a document\'s status in SAP: a zero count SAP shows without a quantity is counted as 0', async () => {
+  const { writer } = statusSetup({ items: '1\tR133-0032\t4\t\t\tX\t\t' })
+  const [item] = (await writer.statusDocument({ docNo: '105000917', year: '2026', counts: true })).items
+  assert.deepEqual([item.counted, item.zeroCount], [0, true])
+})
+
 test('a document\'s status in SAP: a bad request, SAP not ready, a non-English logon, no access or a missing answer stop it', async () => {
   const bad = statusSetup()
   for (const request of [{ docNo: '12345', year: '2026' }, { docNo: '105000917', year: '26' }]) await assert.rejects(bad.writer.statusDocument(request), { code: 'PIDOC_INVALID' }, JSON.stringify(request))

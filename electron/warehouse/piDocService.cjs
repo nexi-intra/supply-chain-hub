@@ -621,9 +621,9 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
    * Holds SAP's answer (statusDocument) against the stored document: the differences in plain sentences, notes on what
    * could not be compared, the items side by side, and what a manager may take over (`proposal`: 'deleted', 'counted' or
    * 'posted', only forward, never from what may be another document, a counted one only with SAP's quantities for every
-   * line). MI02 removes a document that is deleted before it is counted, so one SAP does not have is proposed deleted when
-   * Optælling made it in this system and year. Serial numbers SAP shows for a counted document are held against today's
-   * list (copySerials for the document).
+   * line, a posted one only with every line on SAP's document). MI02 removes a document that is deleted before it is counted, so one SAP does not have is proposed deleted when
+   * Optælling made it in this system and year and has not counted it, and one deleted in the app agrees with SAP. Serial
+   * numbers SAP shows for a counted blocked document (MI04) are held against today's list (copySerials for the document).
    */
   async function compareWithSap(user, id, doc, role, sap) {
     const app = statusOf(doc)
@@ -634,7 +634,9 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     const inApp = new Set(lines.map(line => upper(line.material)))
     const differences = []
     const notes = []
-    const sentence = statusSentence(state, sap, app)
+    // Optælling made it in this system and year, so SAP's "does not exist" is about this very document.
+    const madeHere = doc.system === system && Boolean(doc.year)
+    const sentence = state === 'missing' && madeHere && app === 'deleted' ? null : statusSentence(state, sap, app)
     if (sentence) differences.push(sentence)
     const sameReference = !doc.reference || !sap.reference || upper(doc.reference) === upper(sap.reference)
     if (!sameReference) differences.push(`Referencen i SAP er ${sap.reference}, men Optællings er ${doc.reference}. Nummeret kan høre til et andet dokument.`)
@@ -649,13 +651,16 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     const read = sap.counts?.read || 'skipped'
     if (read !== 'read' && read !== 'skipped') notes.push(`Antal og serienumre kunne ikke læses i SAP: ${sap.counts?.message || read}`)
     const serialsOf = new Map()
+    // Only serials entered in MI04 (blocked stock) are compared: today's list may hold the long serials where MI05 shows
+    // SAP's short ones, and whether MI05 shows serials entered in ZMS_COUNT_SERIAL is not verified in QS4.
+    const serialsInMi04 = countIn(doc).transaction === 'MI04'
     if (read === 'read') {
       for (const line of lines) {
         const item = byMaterial.get(upper(line.material))
         if (!item || item.deleted || typeof item.counted !== 'number') continue
         const entered = doc.entered?.[line.material]
         if (typeof entered?.qty === 'number' && entered.qty !== item.counted) differences.push(`${line.material}: SAP har talt ${item.counted}, Optælling har lagt ${entered.qty} på.`)
-        if (!hasSerials(line) || !Array.isArray(item.serials)) continue
+        if (!serialsInMi04 || !hasSerials(line) || !Array.isArray(item.serials)) continue
         let list
         try {
           list = (await counts.copySerials(user, id, { material: line.material, sloc: doc.sloc, stockType: doc.stockType, forDoc: true })).serials
@@ -673,10 +678,14 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
       }
     }
     const countedInSap = line => typeof byMaterial.get(upper(line.material))?.counted === 'number'
-    const goneFromSap = state === 'missing' && doc.system === system && Boolean(doc.year)
+    // A posted document's materials are all marked "Bogført i SAP" when a manager lists the documents (markMissedPostings,
+    // also in 1.7.0), so one SAP posted without some of its lines is shown, never taken over.
+    const postedInSap = line => { const item = byMaterial.get(upper(line.material)); return Boolean(item) && !item.deleted }
+    // Only a document deleted before it was counted is known to disappear from SAP.
+    const goneFromSap = state === 'missing' && madeHere && ['created', 'printed'].includes(doc.status)
     const proposal = !sameReference || !OPEN_IN_APP.has(app) ? null
       : state === 'deleted' || goneFromSap ? 'deleted'
-        : state === 'posted' ? 'posted'
+        : state === 'posted' ? (lines.every(postedInSap) ? 'posted' : null)
           : state === 'counted' && app !== 'counted' && read === 'read' && lines.length && lines.every(countedInSap) ? 'counted'
             : null
     if (proposal === 'deleted' && state === 'missing') notes.push('SAP fjerner et dokument helt, når det slettes, før det er talt. Optælling kan derfor rette det til slettet.')
@@ -717,18 +726,21 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
   /**
    * "Ret Optælling til SAP" (managers): SAP is read again right before, so the change rests on what SAP shows now, and
    * its `proposal` is taken over: deleted (frees the materials), counted with SAP's quantities, or posted (the materials
-   * are marked "Bogført i SAP"). Only statuses 1.7.0 knows are written, so both can run on the same files, and an unknown
-   * mark is settled. A document changed meanwhile is refused (PIDOC_CHANGED). Who, when, from which status and what SAP
-   * showed are added to `sapChecks`; not to `sapResolutions`, which clients before 1.7.2 write out as resolved unknown steps.
+   * are marked "Bogført i SAP"; only proposed when SAP has every line). `expected` is the proposal the manager saw; SAP showing another one now is
+   * refused (PIDOC_CHANGED). Only statuses 1.7.0 knows are written, so both can run on the same files, and an unknown mark
+   * is settled; a status that stays (an unknown posting SAP has not done) keeps who counted and what was entered. A
+   * document changed meanwhile is refused (PIDOC_CHANGED). Who, when, from which status and what SAP showed are added to
+   * `sapChecks`; not to `sapResolutions`, which clients before 1.7.2 write out as resolved unknown steps.
    */
-  async function applySapStatus(user, id, docId) {
+  async function applySapStatus(user, id, docId, expected = null) {
     const { docs, role } = await context(user, id)
-    const refused = refusal({ action: 'applySap', role, email: user.email, doc: docs.find(item => item.id === docId) })
-    if (refused) throw codeError('PIDOC_FORBIDDEN', refused)
     const { doc, year } = docInSap(docs, docId)
+    const refused = refusal({ action: 'applySap', role, email: user.email, doc })
+    if (refused) throw codeError('PIDOC_FORBIDDEN', refused)
     const sap = await writer.statusDocument({ docNo: doc.docNo, year, counts: !['posted', 'deleted'].includes(doc.status) })
     const seen = await compareWithSap(user, id, doc, role, sap)
-    if (!seen.proposal) throw codeError('PIDOC_INVALID', 'SAP viser ikke noget, Optælling kan rette dokumentet til')
+    if (!seen.proposal) throw codeError('PIDOC_INVALID', clean(`SAP viser ikke noget, Optælling kan rette dokumentet til. ${seen.notes.join(' ')}`, 500))
+    if (expected && expected !== seen.proposal) throw codeError('PIDOC_CHANGED', 'SAP viser nu noget andet end før. Tryk Tjek i SAP igen')
     const at = now()
     const who = by(user, at)
     const reason = clean(`Tjek i SAP ${dateTime(at)}: ${seen.differences.join(' ')}`, 500)
@@ -741,12 +753,14 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
         outcome: seen.proposal, from: current.status, ...(sapUnknown ? { unknown: sapUnknown } : {}),
         sap: { state: seen.sap, counted: sap.counted, posted: sap.posted, deleted: sap.deleted, reference: seen.reference.sap }, docNo: current.docNo, reason, resolvedBy: who,
       }
-      const next = seen.proposal === 'deleted' ? { status: 'deleted', deletedBy: { ...who, message: 'Slettet i SAP' } }
-        : seen.proposal === 'counted' ? { status: 'counted', countedBy: who, entered: { ...(rest.entered || {}), ...quantities } }
-          : { status: 'posted', postedBy: who, materialDoc: rest.materialDoc || null, differences: rest.differences || [] }
+      const next = seen.proposal === current.status ? {}
+        : seen.proposal === 'deleted' ? { status: 'deleted', deletedBy: { ...who, message: 'Slettet i SAP' } }
+          : seen.proposal === 'counted' ? { status: 'counted', countedBy: who, entered: { ...(rest.entered || {}), ...quantities } }
+            : { status: 'posted', postedBy: who, materialDoc: rest.materialDoc || null, differences: rest.differences || [] }
       all[docId] = { ...rest, ...next, sapChecks: [...(rest.sapChecks || []), log] }
       return { all }
     })
+    // A posted proposal needs every line on SAP's document and none deleted there (compareWithSap).
     if (seen.proposal === 'posted') {
       const materials = (doc.lines || []).map(line => line.material)
       await counts.markPosted(user, id, materials).catch(error => console.error('CountPoint: could not mark as posted', materials.join(', '), error?.code || error?.message))

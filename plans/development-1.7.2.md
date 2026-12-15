@@ -58,6 +58,8 @@ Oprettet: 2026-12-03. Ingen build til udgivelse, release eller push uden godkend
 - [x] Ventebeskeden under Læg antal på siger nu, hvad der faktisk åbner (`countIn` fra piDocService): MI04 med antal og serienumre for blocked, ZMS_COUNT_SERIAL ellers.
 - [ ] Nultælling og flere materialer på samme dokument (brugte terminaler). Ikke testet i QS4. Jacob har valgt at aktivere i PS4 alligevel (15.12.2026).
 - [x] Spærringen for PS4 er fjernet tre steder (`transactionFor`, `enterCounts` og `pidoc-count.vbs`) efter Jacobs godkendelse 15.12.2026. Tests: blocked serienumre går til MI04 i både QS4 og PS4, og det rigtige `pidoc-count.vbs` tager serienummerlinjer for ethvert system (kørt mod et system, ingen SAP GUI har, så det aldrig når SAP). Kontrollen "Dokumentet mangler SAP-system" er fjernet. Et dokument fra et andet system afvises stadig.
+- [x] Side om side med 1.7.0 (fundet i kodegennemgangen 15.12): 1.7.0 tæller en linje i ZMS_COUNT_SERIAL, når den gemte transaktion siger det, og ellers i MI04 uden serienumre. Linjerne på et spærret dokument med serienumre gemmes derfor stadig med `ZMS_COUNT_SERIAL` (`storedTransaction`), så en 1.7.0-admin bruger sin gamle vej. 1.7.2 vælger MI04 ud fra lagertypen, når der tælles.
+- [x] Efter en timeout annullerer `pidoc-count.vbs` åbne popups med højst 5 tryk på F12 (`CancelPopups`, som `CloseOwnSession` også bruger). Før kunne bekræftelsen fra serienummervinduet holde scriptet kørende for evigt.
 
 ### Journalen på M: (TRR 15.12.2026)
 
@@ -67,6 +69,7 @@ Oprettet: 2026-12-03. Ingen build til udgivelse, release eller push uden godkend
 
 - [x] Fase 1 til 4: læsescript, sammenligning, "Ret Optælling til SAP" for managers og skærmen. Plan: `plans/sap-dokumentstatus-1.7.2-plan.md`.
 - [x] Fase 5: afprøvet i QS4 15.12 (sletning, antal og bogføring uden om appen) og side om side med 1.7.1. Fund: MI02 fjerner et dokument, der slettes før optælling, så "findes ikke" foreslås nu som slettet (Jacobs valg). Rettelserne logges i `sapChecks`, så 1.7.0 og 1.7.1 ikke viser dem forkert.
+- [x] Fase 6: kodegennemgang før udgivelse. Fem vigtige og fem mindre fund er rettet med tests. Fire åbne punkter står i planen.
 
 ### Øvrige rettelser
 

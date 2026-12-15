@@ -82,13 +82,11 @@ Function SessionOpen()
   Err.Clear
 End Function
 
-Sub CloseOwnSession()
+' F12 cancels popups; nothing is saved. A few tries only: SAP answers F12 on the serial number dialog with a
+' confirmation that does not take F12.
+Sub CancelPopups()
   On Error Resume Next
   Dim n
-  If s Is Nothing Then Exit Sub
-  If Not SessionOpen() Then Set s = Nothing : Exit Sub
-  ' F12 cancels popups; nothing is saved. A few tries only: SAP answers F12 on the serial number dialog with a
-  ' confirmation that does not take F12.
   For n = 1 To 5
     Err.Clear
     If s.Children.Count < 2 Then Exit For
@@ -96,6 +94,14 @@ Sub CloseOwnSession()
     WaitIdle
   Next
   Err.Clear
+End Sub
+
+Sub CloseOwnSession()
+  On Error Resume Next
+  Dim n
+  If s Is Nothing Then Exit Sub
+  If Not SessionOpen() Then Set s = Nothing : Exit Sub
+  CancelPopups
   ' Closing the session discards anything unsaved and leaves the document unlocked.
   s.findById("wnd[0]/tbar[0]/okcd").Text = "/i"
   s.findById("wnd[0]").sendVKey 0
@@ -535,13 +541,7 @@ If i > waitSeconds * 2 Then
   ' CloseOwnSession does; nothing is saved by that) and the items are read back below, so the answer is what SAP has.
   timedOut = True
   WaitIdle
-  Err.Clear
-  Do While s.Children.Count > 1
-    s.findById("wnd[" & (s.Children.Count - 1) & "]").sendVKey 12
-    WaitIdle
-    If Err.Number <> 0 Then Exit Do
-  Loop
-  Err.Clear
+  CancelPopups
 End If
 WaitIdle
 message = s.findById("wnd[0]/sbar").Text

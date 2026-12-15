@@ -58,7 +58,8 @@ export function SapStatusDialog({ countId, status, onClose, onApplied }: { count
   const apply = async () => {
     setApplying(true)
     try {
-      const list = await window.electronWarehouse!.piDocs.applySapStatus({ id: countId, docId: status.docId })
+      // What the manager saw: SAP showing something else by now is refused, so the click does what the button said.
+      const list = await window.electronWarehouse!.piDocs.applySapStatus({ id: countId, docId: status.docId, expected: status.proposal })
       toast.success(t(`Optælling viser nu det, SAP viser for ${status.docNo}`, `Stock count now shows what SAP shows for ${status.docNo}`))
       onApplied(list)
     } catch (error) {

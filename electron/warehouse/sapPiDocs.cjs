@@ -37,13 +37,16 @@ function parseStatusItems(text) {
   return String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim()).map(line => {
     const [item, material, stockType, deleted, counted, zeroCount, serialCount, serials] = line.split('\t')
     const count = statusNumber(serialCount)
+    const zero = String(zeroCount || '').trim().toUpperCase() === 'X'
+    const quantity = statusNumber(counted)
     return {
       item: statusNumber(item),
       material: String(material || '').trim().toUpperCase(),
       stockType: STOCK_TYPES[String(stockType ?? '').trim()] ?? null,
       deleted: String(deleted || '').trim().toUpperCase() === 'X',
-      counted: statusNumber(counted),
-      zeroCount: String(zeroCount || '').trim().toUpperCase() === 'X',
+      // A zero count SAP may show without a quantity.
+      counted: quantity === null && zero ? 0 : quantity,
+      zeroCount: zero,
       serialCount: count,
       serials: count === null ? null : String(serials || '').split(',').map(serial => serial.trim()).filter(Boolean),
     }

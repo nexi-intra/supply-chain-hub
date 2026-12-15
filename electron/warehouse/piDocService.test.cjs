@@ -534,7 +534,7 @@ function journalFolder(t) {
  * fail (reads still work); `state.failAfterSap` sets it as soon as SAP has answered, like a drive that fails right after.
  */
 function flow(t, { docs = {}, rows = ROWS } = {}) {
-  const state = { stored: structuredClone(docs), down: false, failAfterSap: false, clock: new Date(2026, 10, 23, 9).getTime(), marked: [], calls: [], writes: [], deleted: new Set(), serials: {} }
+  const state = { stored: structuredClone(docs), down: false, failAfterSap: false, clock: new Date(2026, 10, 23, 9).getTime(), marked: [], calls: [], writes: [], deleted: new Set(), serials: {}, copied: [] }
   let counter = 0
   const repo = {
     getPiDocs: async () => structuredClone(state.stored),
@@ -573,7 +573,7 @@ function flow(t, { docs = {}, rows = ROWS } = {}) {
   }
   const counts = {
     countDoc: async () => ({ fetchedAt: state.clock, rows }),
-    copySerials: async (user, id, { material }) => ({ serials: state.serials[material] || [`S-${material}`] }),
+    copySerials: async (user, id, { material }) => { state.copied.push(material); return { serials: state.serials[material] || [`S-${material}`] } },
     markPosted: async (user, id, materials) => { state.marked.push(...materials); return { posted: materials, skipped: [] } },
   }
   const journalDir = journalFolder(t)
@@ -1048,6 +1048,28 @@ test('Tjek i SAP: a document SAP does not have any more may be marked deleted, b
   assert.deepEqual(state.stored, before, 'nothing is saved')
 })
 
+test('Tjek i SAP: a counted document SAP does not have is never proposed deleted; one deleted in the app agrees with SAP', async t => {
+  const docs = {
+    105000901: sapDoc('105000901', 'counted'),
+    105000902: sapDoc('105000902', 'counted', { sapUnknown: mark('post', 'counted') }),
+    105000903: sapDoc('105000903', 'printed', { sapUnknown: mark('count', 'printed') }),
+    105000904: sapDoc('105000904', 'deleted'),
+    105000905: sapDoc('105000905', 'deleted', { year: undefined }),
+  }
+  const { sap, service } = flow(t, { docs, rows: COUNT_ROWS })
+  sap.status = async request => sapMissing(request)
+  // Only a document deleted before it is counted is known to disappear from SAP (QS4); a counted one may be looked for in the wrong place.
+  for (const docId of ['105000901', '105000902']) {
+    const shown = await service.status(MONA, 'c1', docId)
+    assert.deepEqual([shown.sap, shown.proposal, shown.notes, sentences(shown).length], ['missing', null, [], 1], docId)
+  }
+  const countUnknown = await service.status(MONA, 'c1', '105000903')
+  assert.deepEqual([countUnknown.app, countUnknown.proposal], ['unknown', 'deleted'], 'printed when the count was sent')
+  const agreed = await service.status(MONA, 'c1', '105000904')
+  assert.deepEqual([agreed.sap, agreed.differences, agreed.proposal], ['missing', [], null], 'deleted in the app, so MI02 removed it')
+  assert.equal(sentences(await service.status(MONA, 'c1', '105000905')).length, 1, 'without its year it may be looked for in the wrong place')
+})
+
 test('Tjek i SAP: another reference in SAP and other materials are shown, and nothing is proposed', async t => {
   const docs = { 105000901: sapDoc('105000901', 'printed', { lines: [{ material: 'R1', transaction: 'MI04' }, { material: 'R2', transaction: 'MI04' }] }) }
   const { sap, service } = flow(t, { docs, rows: COUNT_ROWS })
@@ -1062,9 +1084,9 @@ test('Tjek i SAP: another reference in SAP and other materials are shown, and no
   ])
 })
 
-test('Tjek i SAP: quantities and serial numbers of a counted document are held against what Optælling entered and today\'s list', async t => {
+test('Tjek i SAP: quantities and serial numbers of a counted blocked document (MI04) are held against what Optælling entered and today\'s list', async t => {
   const lines = [{ material: 'INT1-0', serialManaged: true, transaction: 'ZMS_COUNT_SERIAL' }, { material: 'R1', transaction: 'MI04' }]
-  const docs = { 105000901: sapDoc('105000901', 'counted', { kind: 'new', lines, entered: { 'INT1-0': { qty: 2 }, R1: { qty: 3 } } }) }
+  const docs = { 105000901: sapDoc('105000901', 'counted', { kind: 'new', stockType: 'blocked', lines, entered: { 'INT1-0': { qty: 2 }, R1: { qty: 3 } } }) }
   const { state, sap, service } = flow(t, { docs, rows: COUNT_ROWS })
   state.serials['INT1-0'] = ['A1', 'a3']
   sap.status = async () => sapAnswer({ counted: 'all', items: [sapItem('INT1-0', { counted: 2, serialCount: 2, serials: ['A1', 'A2'] }), sapItem('R1', { item: 2, counted: 5 })], counts: { read: 'read', message: '' } })
@@ -1079,6 +1101,18 @@ test('Tjek i SAP: quantities and serial numbers of a counted document are held a
   const same = await service.status(MONA, 'c1', '105000901')
   assert.deepEqual(same.items.find(item => item.material === 'INT1-0').serials, { sap: 2, list: 2, same: true, missing: [], extra: [] })
   assert.deepEqual(sentences(same), ['R1: SAP har talt 5, Optælling har lagt 3 på.'])
+})
+
+test('Tjek i SAP: serial numbers counted in ZMS_COUNT_SERIAL are not compared, and today\'s list is not fetched for them', async t => {
+  // Today's list may hold the long serials (SERGE) where MI05 shows SAP's short ones, and making it may ask SAP and write
+  // the long serial cache on M:. Whether MI05 shows serials entered in ZMS_COUNT_SERIAL is not verified in QS4 yet.
+  const lines = [{ material: 'INT1-0', serialManaged: true, transaction: 'ZMS_COUNT_SERIAL' }]
+  const docs = { 105000902: sapDoc('105000902', 'counted', { kind: 'new', lines, entered: { 'INT1-0': { qty: 2 } } }) }
+  const { state, sap, service } = flow(t, { docs, rows: COUNT_ROWS })
+  sap.status = async () => sapAnswer({ reference: 'CP105000902', counted: 'all', items: [sapItem('INT1-0', { counted: 2, serialCount: 2, serials: ['A1', 'A2'] })], counts: { read: 'read', message: '' } })
+  const result = await service.status(MONA, 'c1', '105000902')
+  assert.deepEqual([result.items[0].counted, result.items[0].serials, sentences(result)], [2, null, []])
+  assert.deepEqual(state.copied, [])
 })
 
 test('Tjek i SAP: a document without an SAP number or from another system is refused before SAP; SAP not ready is passed on', async t => {
@@ -1148,6 +1182,47 @@ test('Ret Optælling til SAP: counted in SAP enters SAP\'s quantities, posted in
   const posted = state.stored['105000902']
   assert.deepEqual([posted.status, posted.postedBy.email, posted.materialDoc, posted.differences], ['posted', 'mona@x', null, []])
   assert.deepEqual(state.marked, ['R1'])
+})
+
+test('Ret Optælling til SAP: posted in SAP is not taken over while a line is deleted on the SAP document or not on it', async t => {
+  // A posted document's materials are all marked "Bogført i SAP" when a manager lists the documents (markMissedPostings,
+  // also in 1.7.0), so the app cannot mark only the materials SAP posted: it shows the difference instead.
+  const lines = [{ material: 'R1', transaction: 'MI04' }, { material: 'R2', transaction: 'MI04' }, { material: 'INT1-0', transaction: 'MI04' }]
+  const docs = { 105000901: sapDoc('105000901', 'counted', { lines }) }
+  const { state, sap, service } = flow(t, { docs, rows: COUNT_ROWS })
+  sap.status = async () => sapAnswer({ counted: 'all', posted: 'all', items: [sapItem('R1'), sapItem('R2', { item: 2, deleted: true })] })
+  const shown = await service.status(MONA, 'c1', '105000901')
+  assert.deepEqual([shown.sap, shown.proposal], ['posted', null])
+  assert.deepEqual(sentences(shown), ['SAP: bogført. Optælling: talt.', 'R2 er slettet på dokumentet i SAP.', 'INT1-0 er ikke på dokumentet i SAP.'])
+  await assert.rejects(service.applySapStatus(MONA, 'c1', '105000901', 'posted'), { code: 'PIDOC_INVALID' })
+  await service.list(MONA, 'c1')
+  assert.deepEqual([state.stored['105000901'].status, state.marked], ['counted', []])
+})
+
+test('Ret Optælling til SAP: an unknown posting SAP has not done keeps who counted and what was entered; only the mark is settled', async t => {
+  const countedBy = { email: 'anna@x', name: 'Anna', at: 7 }
+  const entered = { R1: { qty: 5, serials: 5, by: 'anna@x', at: 7 } }
+  const docs = { 105000901: sapDoc('105000901', 'counted', { countedBy, entered, sapUnknown: mark('post', 'counted') }) }
+  const { state, sap, service } = flow(t, { docs, rows: COUNT_ROWS })
+  sap.status = async () => sapAnswer({ counted: 'all', items: [sapItem('R1', { counted: 5 })], counts: { read: 'read', message: '' } })
+  assert.equal((await service.applySapStatus(MONA, 'c1', '105000901')).applied, 'counted')
+  const stored = state.stored['105000901']
+  assert.deepEqual([stored.status, stored.countedBy, stored.entered, stored.sapUnknown], ['counted', countedBy, entered, undefined])
+  assert.deepEqual([stored.sapChecks[0].outcome, stored.sapChecks[0].from, stored.sapChecks[0].unknown.step], ['counted', 'counted', 'post'])
+})
+
+test('Ret Optælling til SAP: SAP must still show what the manager saw; quantities SAP would not show are named; an unknown document is invalid', async t => {
+  const docs = { 105000901: sapDoc('105000901', 'printed') }
+  const { state, sap, service } = flow(t, { docs, rows: COUNT_ROWS })
+  const before = structuredClone(state.stored)
+  // The manager saw "deleted", but SAP has counted it since.
+  sap.status = async () => sapAnswer({ counted: 'all', items: [sapItem('R1', { counted: 5 })], counts: { read: 'read', message: '' } })
+  await assert.rejects(service.applySapStatus(MONA, 'c1', '105000901', 'deleted'), { code: 'PIDOC_CHANGED', message: /SAP viser nu noget andet/ })
+  const locked = 'E: User D00K418 blocks physical inventory document 105000901 2026'
+  sap.status = async () => sapAnswer({ counted: 'all', items: [sapItem('R1')], counts: { read: 'locked', message: locked } })
+  await assert.rejects(service.applySapStatus(MONA, 'c1', '105000901', 'counted'), { code: 'PIDOC_INVALID', message: new RegExp(`kunne ikke læses i SAP: ${locked}`) })
+  assert.deepEqual(state.stored, before)
+  await assert.rejects(service.applySapStatus(MONA, 'c1', '105000999'), { code: 'PIDOC_INVALID' })
 })
 
 test('Ret Optælling til SAP: nothing to take over or backwards is refused; a document changed meanwhile is refused; nothing is saved', async t => {

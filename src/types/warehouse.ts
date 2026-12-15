@@ -559,7 +559,7 @@ export interface PiDoc {
   postedBy?: { email: string; name: string; at: number }
   materialDoc?: string | null
   differences?: { material: string; book: number; counted: number; diff: number; amount: number }[]
-  entered?: Record<string, { qty?: number; serials?: number; by: string; at: number; resolvedBy?: string }>
+  entered?: Record<string, { qty?: number; serials?: number; by: string; at: number; resolvedBy?: string; fromSap?: boolean }>
   /** What "Læg antal på" opens in SAP (decided in piDocService): MI04 also takes blocked serial numbers. */
   countIn?: { transaction: 'MI04' | 'ZMS_COUNT_SERIAL'; serials: boolean }
   next: PiDocAction | null
@@ -1397,7 +1397,7 @@ export interface WarehouseBridge {
   /** "Tjek i SAP" for any document with an SAP number, for everyone in the count: SAP's status beside Optælling's. Nothing is saved and SAP is not changed. */
   status(request: { id: string; docId: string }): Promise<PiDocSapStatus>
   /** "Ret Optælling til SAP" (managers): SAP is read again and its status taken over (deleted, counted or posted, only forward). */
-  applySapStatus(request: { id: string; docId: string }): Promise<PiDocList & { applied: 'deleted' | 'counted' | 'posted' }>
+  applySapStatus(request: { id: string; docId: string; expected?: PiDocSapStatus['proposal'] }): Promise<PiDocList & { applied: 'deleted' | 'counted' | 'posted' }>
   }
   sapCheck: {
     overview(): Promise<SapCheckOverview>

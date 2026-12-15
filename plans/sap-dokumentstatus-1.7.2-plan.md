@@ -43,14 +43,15 @@ Kommunikationen til Hub'en kan fejle midt i et SAP-trin, og dokumenter bliver no
 ## Fase 2. Sammenlign SAP med Optælling
 
 - [x] `piDocService.status(user, id, docId)` for alle i optællingen: SAP's svar, Optællings status og forskellene i almindelige sætninger (fx "SAP: slettet. Optælling: printet."). Skriver intet.
-- [x] Serienumre for talte, ikke bogførte dokumenter sammenlignes med dagens liste (`copySerials` med `forDoc`). Blocked bruger altid de korte numre.
+- [x] Serienumre for talte, ikke bogførte dokumenter med spærret lager (talt i MI04) sammenlignes med dagens liste (`copySerials` med `forDoc`). Blocked bruger altid de korte numre. Dokumenter talt i ZMS_COUNT_SERIAL sammenlignes ikke, og listen hentes ikke for dem: den kan have de lange numre, hvor MI05 viser SAP's korte, og den kan spørge SAP og gemme cachen med lange numre på M:.
 - [x] Referencen i SAP sammenlignes med Optællings. Er den en anden, foreslås intet, da nummeret kan høre til et andet dokument.
 - [x] Test af forskellene: slettet i SAP, talt i SAP men printet i Optælling, bogført i SAP men talt i Optælling, forskelle baglæns, findes ikke, anden reference, andre materialer, antal og serienumre.
 
 ## Fase 3. Ret Optælling til det, SAP viser (manager, ét klik)
 
-- [x] `piDocService.applySapStatus(user, id, docId)` kun for managers. Læser SAP igen lige før, så rettelsen bygger på det, SAP viser nu. Overgange: slettet til `deleted` (frigiver materialerne), talt til `counted` med SAP's antal, bogført til `posted` og "Bogført i SAP" på materialerne.
-- [x] Findes dokumentet ikke i SAP, foreslås `deleted`, når Optælling selv har oprettet det i samme system og år (gemt `system` og `year`). Dialogen forklarer, at SAP fjerner et dokument, der slettes, før det er talt. Uden gemt system eller år foreslås intet (Jacob, 15.12.2026).
+- [x] `piDocService.applySapStatus(user, id, docId, expected)` kun for managers. Læser SAP igen lige før, så rettelsen bygger på det, SAP viser nu. Viser SAP nu noget andet end det forslag, manageren så (`expected`), afvises det (PIDOC_CHANGED). Overgange: slettet til `deleted` (frigiver materialerne), talt til `counted` med SAP's antal, bogført til `posted` og "Bogført i SAP" på materialerne. Bogført foreslås kun, når SAP har alle dokumentets linjer og ingen er slettet. En manager, der åbner listen, markerer alle materialer på et bogført dokument (også i 1.7.0), så et delvist bogført dokument vises kun som forskel.
+- [x] Findes dokumentet ikke i SAP, foreslås `deleted`, når Optælling selv har oprettet det i samme system og år (gemt `system` og `year`) og ikke har talt det (`created` eller `printed`). Dialogen forklarer, at SAP fjerner et dokument, der slettes, før det er talt. Uden gemt system eller år, eller når det er talt, foreslås intet (Jacob, 15.12.2026). Er det slettet i appen, er SAP og Optælling enige.
+- [x] Bliver status den samme (en ukendt bogføring, SAP ikke har lavet), bevares hvem der talte og hvad der blev lagt på. Kun mærket afklares og logges.
 - [x] Ingen rettelse baglæns (fx bogført i Optælling, men aktivt i SAP). Den vises kun som forskel.
 - [x] Logges i `sapChecks` med hvem, hvornår, fra hvilken status og hvad SAP viste (`sap.state`, fx `missing`). Ikke i `sapResolutions`: 1.7.0 og 1.7.1 skriver hver post der ud som et afklaret ukendt trin. Et ukendt dokument afklares, og mærket logges.
 - [x] Kun statusværdier, 1.7.0 kender (`created`, `printed`, `counted`, `posted`, `deleted`), så 1.7.0 og 1.7.2 kan køre side om side på de samme filer.
@@ -73,3 +74,22 @@ Afprøvet 15.12.2026 med appens egen kode mod QS4/100 (optælling mxoe24ex753da2
 - [x] En bruger, der ikke er manager, ser forslaget, men kan ikke rette.
 - [x] Side om side med 1.7.1 på de samme data (samme dokumentkode som 1.7.0): statusser og næste trin er rigtige, og rettelserne vises ikke som afklarede ukendte trin.
 - [x] PS4 er godkendt af Jacob (15.12.2026) og følger med 1.7.2.
+
+## Fase 6. Kodegennemgang før udgivelse (15.12.2026)
+
+En uafhængig gennemgang af hele 1.7.2-arbejdet fandt intet kritisk og fem vigtige punkter. Alle er rettet med tests:
+
+- [x] En 1.7.0-admin ville tælle et spærret dokument med serienumre, lavet i 1.7.2, i MI04 uden serienumre. 1.7.0's script kan ikke svare på SAP's serienummer-dialog. Linjerne gemmes nu med `ZMS_COUNT_SERIAL` som i 1.7.0, og 1.7.2 vælger MI04 ud fra lagertypen, når der tælles.
+- [x] "Findes ikke" blev også foreslået som slettet for talte dokumenter. Nu kun for dokumenter, der ikke er talt.
+- [x] "Marker som bogført" kunne markere materialer, SAP havde slettet på dokumentet. Appen kan ikke markere kun nogle af dem, for listen markerer alle linjer på et bogført dokument (også i 1.7.0). Bogført foreslås derfor kun, når SAP har alle linjerne. Ellers vises forskellen.
+- [x] Et dokument slettet i appen gav en falsk forskel ("findes ikke"). Nu er de enige.
+- [x] Serienumre talt i ZMS_COUNT_SERIAL blev sammenlignet med de lange numre. Nu sammenlignes kun MI04 (spærret lager).
+
+Mindre punkter, rettet: hvem der talte bevares, når status bliver den samme. SAP skal stadig vise det forslag, manageren så. En nultælling uden antal læses som 0. Annulleringen af popups efter en timeout i `pidoc-count.vbs` stopper efter 5 forsøg i stedet for at kunne køre for evigt. Et dokument, der ikke findes, giver PIDOC_INVALID.
+
+Åbne punkter til senere:
+
+- [ ] Efterkontrollen efter Gem i MI04 venter op til et minut på MI05 (`OpenMi05(12)`), men et Tjek i SAP fra en anden PC kan holde MI05 i op til 240 sekunder. Så bliver dokumentet ukendt, og en manager afklarer det med Tjek i SAP.
+- [ ] Dialogen: en fejlet rettelse genindlæser ikke listen, knappen tjekker ikke først, om SAP er klar, og Tjek i SAP vises også på dokumenter fra et andet system. Ingen vitest af selve rettelsen.
+- [ ] De engelske fejltekster til PIDOC_INVALID er generelle.
+- [ ] Afprøv i QS4: et dokument på ubegrænset lager talt i ZMS_COUNT_SERIAL (viser MI05 serienumrene?), et spærret dokument talt i ZMS_COUNT_SERIAL af en 1.7.0-admin (det sammenlignes som MI04 og kan give en falsk forskel), et dokument uden serienumre talt over 0 og en nultælling.

@@ -33,6 +33,15 @@ function transactionFor({ serialManaged, stockType }) {
   return serialManaged && stockType !== 'blocked' ? 'ZMS_COUNT_SERIAL' : 'MI04'
 }
 
+/**
+ * The transaction stored on a line. 1.7.0 counts a line in ZMS_COUNT_SERIAL when it says so and otherwise in MI04 with a
+ * quantity only, which cannot answer SAP's serial number dialog. So a serial line keeps saying ZMS_COUNT_SERIAL, also for
+ * blocked stock, and a 1.7.0 admin keeps its own path. Where 1.7.2 counts it is decided when counting (transactionFor).
+ */
+function storedTransaction({ serialManaged }) {
+  return serialManaged ? 'ZMS_COUNT_SERIAL' : 'MI04'
+}
+
 /** Blocked stock always takes the short serials; otherwise the serial rule of the material decides. */
 function serialFormat({ stockType, rule }) {
   return stockType !== 'blocked' && rule?.unrestricted === true ? 'long' : 'short'
@@ -58,7 +67,7 @@ function planDocument({ rows, docs = [], materials, sloc, stockType }) {
     if (row.status !== 'approved') throw codeError('PIDOC_NOT_APPROVED', `${material} er ikke godkendt`)
     if (row.serialLinesAtApproval) throw codeError('APPROVED_WITH_SERIAL_LINES', approvedWithLinesText(material))
     if (taken.has(lineKey(material, sloc, stockType))) throw codeError('PIDOC_EXISTS', `${material} har allerede et SAP-dokument`)
-    return { material, description: row.description || '', kind: row.kind, serialManaged: row.serialManaged === true, transaction: transactionFor(row) }
+    return { material, description: row.description || '', kind: row.kind, serialManaged: row.serialManaged === true, transaction: storedTransaction(row) }
   })
   if (lines.some(line => line.kind === 'new') && lines.length > 1) throw codeError('PIDOC_ONE_NEW', 'Nye terminaler (-0) får ét dokument pr. materiale')
   if (new Set(lines.map(line => line.kind)).size > 1) throw codeError('PIDOC_MIXED', 'Brugte terminaler og tilbehør skal på hver sit dokument')

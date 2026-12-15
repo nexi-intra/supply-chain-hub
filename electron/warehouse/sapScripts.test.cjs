@@ -215,6 +215,39 @@ WScript.Echo conn.closed & "|" & conn.Children.Count
   assert.deepEqual(output, ['/app/con[0]/ses[1]|0'])
 })
 
+// After a timeout the popups are cancelled before the items are read back. SAP may answer F12 with a popup that does not
+// take F12, so cancelling gives up after a few tries instead of pressing F12 for ever.
+test('pidoc-count gives up cancelling a popup that F12 does not close', { skip: !cscript || !fs.existsSync(cscript) }, () => {
+  const output = runPidocCountFunctions(`
+Class FakeList
+  Public Count
+End Class
+Class FakeWindow
+  Public owner
+  Public Sub sendVKey(key)
+    owner.presses = owner.presses + 1
+  End Sub
+End Class
+Class FakeSession
+  Public Busy, Children, presses
+  Public Function findById(path)
+    Dim w
+    Set w = New FakeWindow
+    Set w.owner = Me
+    Set findById = w
+  End Function
+End Class
+Set s = New FakeSession
+Set s.Children = New FakeList
+s.Children.Count = 2
+s.Busy = False
+s.presses = 0
+CancelPopups
+WScript.Echo s.presses
+`)
+  assert.deepEqual(output, ['5'])
+})
+
 // MI04 with blocked serial numbers was switched on in PS4 on 15.12.2026. Run for real against a system no SAP GUI has
 // (XS4, client 999): the input is read and accepted, and the script stops only at the connection, never in SAP.
 test('pidoc-count takes blocked serial lines for whatever system CountPoint is set to', { skip: !cscript || !fs.existsSync(cscript) }, () => {
