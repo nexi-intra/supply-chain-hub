@@ -20,8 +20,8 @@ describe('LIBRARY_KEYS', () => {
 
   it('matches the keys the Electron access policy enforces', () => {
     for (const kind of ['guides', 'knowledge'] as const) {
-      const { items, shared, requests } = LIBRARY_KEYS[kind]
-      expect({ items, shared, requests }).toEqual(electronLibraries[kind])
+      const { items, shared, requests, reviewRequests } = LIBRARY_KEYS[kind]
+      expect({ items, shared, requests, reviewRequests }).toEqual(electronLibraries[kind])
     }
   })
 })

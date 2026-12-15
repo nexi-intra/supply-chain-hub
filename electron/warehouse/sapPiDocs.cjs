@@ -11,8 +11,47 @@ const { computeSapState, EXPECTED } = require('./sapState.cjs')
 const TEST_TIMEOUT_MS = 3 * 60 * 1000
 // "Tjek i SAP": its own session, MI22 and MI20.
 const CHECK_TIMEOUT_MS = 3 * 60 * 1000
+// A document's status: MI03, and MI05 with every serial number page by page (a few hundred per item).
+const STATUS_TIMEOUT_MS = 10 * 60 * 1000
 const WAIT_SECONDS = 15 * 60
 const REFERENCE = /^[A-Z0-9]{4,16}$/
+/** MI03's count, adjustment and "Delete" status: blank none, A partly, X all. */
+const LEVELS = Object.freeze({ '': 'none', A: 'partly', X: 'all' })
+const level = value => LEVELS[String(value ?? '').trim().toUpperCase()] ?? 'other'
+/** ISEG-BSTAR as MI03 shows it (QS4): 4 blocked, 1 unrestricted. */
+const STOCK_TYPES = Object.freeze({ 4: 'blocked', 1: 'unrestricted' })
+
+/** A number SAP shows ("1.234"); null when the field is empty. Anything else is a list that cannot be read. */
+function statusNumber(value) {
+  if (String(value ?? '').trim() === '') return null
+  const number = parseSapNumber(value)
+  if (!Number.isFinite(number)) throw new Error(`not a number: ${value}`)
+  return number
+}
+
+/**
+ * The items pidoc-status.vbs saves, one per line: item, material, stock type, deleted (X), counted, zero count (X),
+ * number of serial numbers, serial numbers (comma-separated). Fields MI05 did not read are empty.
+ */
+function parseStatusItems(text) {
+  return String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim()).map(line => {
+    const [item, material, stockType, deleted, counted, zeroCount, serialCount, serials] = line.split('\t')
+    const count = statusNumber(serialCount)
+    const zero = String(zeroCount || '').trim().toUpperCase() === 'X'
+    const quantity = statusNumber(counted)
+    return {
+      item: statusNumber(item),
+      material: String(material || '').trim().toUpperCase(),
+      stockType: STOCK_TYPES[String(stockType ?? '').trim()] ?? null,
+      deleted: String(deleted || '').trim().toUpperCase() === 'X',
+      // A zero count SAP may show without a quantity.
+      counted: quantity === null && zero ? 0 : quantity,
+      zeroCount: zero,
+      serialCount: count,
+      serials: count === null ? null : String(serials || '').split(',').map(serial => serial.trim()).filter(Boolean),
+    }
+  })
+}
 
 function writeError(code, message, extra = {}) {
   return Object.assign(new Error(`${code}: ${message}`), { code }, extra)
@@ -148,16 +187,31 @@ function createPiDocWriter({ bridge, runScript, clipboard, system, expected = { 
     })
   }
 
-  /** MI04: quantities per material (0 = Zero Count), wait for Save, verify. */
+  /** MI04: quantities (0 = Zero Count), optionally with short serials for every material. */
   async function enterCounts({ docNo, year, entries }, { onWaiting = () => {} } = {}) {
     checkDoc({ docNo, year })
     if (!entries?.length || entries.some(entry => !/^[A-Z0-9-]{1,40}$/i.test(entry.material) || !Number.isInteger(entry.qty) || entry.qty < 0)) throw writeError('PIDOC_INVALID', 'Ugyldige antal')
+    const withSerials = entries.some(entry => entry.serials !== undefined)
+    if (new Set(entries.map(entry => entry.material.toUpperCase())).size !== entries.length) throw writeError('PIDOC_INVALID', 'Samme materiale forekommer flere gange i MI04')
+    const lines = entries.map(({ material, qty, serials }) => {
+      const line = `${material.toUpperCase()}\t${qty}`
+      if (!withSerials) return line
+      if (!Array.isArray(serials) || serials.length !== qty || serials.some(value => typeof value !== 'string' || !/^[A-Z0-9]{1,18}$/i.test(value))) {
+        throw writeError('PIDOC_INVALID', `Kontrollér antal og korte serienumre for ${material}`)
+      }
+      const list = serials.map(value => value.toUpperCase())
+      if (new Set(list).size !== qty) throw writeError('PIDOC_INVALID', `Der er dubletter blandt serienumrene for ${material}`)
+      return `${line}\t${list.join(',')}`
+    })
     return exclusiveWrite(onWaiting, async (dir, onLine) => {
-      await fs.promises.writeFile(path.join(dir, 'count.txt'), entries.map(entry => `${entry.material.toUpperCase()}\t${entry.qty}`).join('\r\n'), 'utf8')
+      await fs.promises.writeFile(path.join(dir, 'count.txt'), lines.join('\r\n'), 'utf8')
       const result = lastJsonLine(await runWaiting('pidoc-count', [system, String(docNo), String(year), dir, 'count.txt', String(waitSeconds)], { timeoutMs: (waitSeconds + 300) * 1000, onLine }))
       if (result?.error === 'cancelled') throw writeError('PIDOC_CANCELLED', 'SAP-vinduet blev lukket uden Gem – intet er gemt')
+      if (result?.error === 'serial-dialog-unrecognized') throw writeError('PIDOC_SAP_FAILED', 'MI04: Serienummervinduet, materialet eller listen kunne ikke bekræftes. Optælling stoppede før Gem.')
+      if (/^serials-differ: /.test(result?.error || '')) throw writeError('PIDOC_NOT_COUNTED', `SAP har gemt andre serienumre end dem, der blev sendt, på ${result.error.slice('serials-differ: '.length)}. Tjek positionen i MI05 (Change Serial Numbers Entered).`)
       if (/^not-counted/.test(result?.error || '')) throw writeError('PIDOC_NOT_COUNTED', `SAP viser ikke de rigtige antal (${result.error.slice(13)})`)
       if (!result?.ok && (result?.timedOut || result?.error === 'verify-failed')) throw unknownState('pidoc-count', result?.error)
+      if (withSerials && (!result || (result.ok && result.verifiedSerialItems !== entries.length))) throw unknownState('pidoc-count', 'serial-verification-missing')
       if (!result?.ok) throw scriptFailure(result, 'MI04')
       return { message: String(result.message || '') }
     })
@@ -350,7 +404,54 @@ function createPiDocWriter({ bridge, runScript, clipboard, system, expected = { 
     })
   }
 
-  return { createDocument, printDocument, enterSerials, enterCounts, postDocuments, deleteDocument, checkDocument }
+  /**
+   * A document's status in SAP (read only): MI03's header (count, adjustment and "Delete" status, reference, plant and
+   * storage location) and items. With `counts`, for a counted document that is neither posted nor deleted, also the
+   * quantities and serial numbers MI05 shows; MI05 holds the document while it is open, so only when asked for. SAP keeps
+   * no print status. Runs in the SAP queue after the status check and holds the queue to the end: nobody waits for the
+   * user. `counts.read` says whether quantities and serial numbers were read ('read'), not read ('skipped'), or why not
+   * ('locked', 'no-access', 'timeout', 'failed'), with SAP's message. Unread quantities are null.
+   */
+  async function statusDocument({ docNo, year, counts = false }) {
+    const request = { docNo: String(docNo ?? ''), year: String(year ?? '') }
+    if (!/^\d{9,10}$/.test(request.docNo) || !/^\d{4}$/.test(request.year)) throw writeError('PIDOC_INVALID', 'Ugyldigt dokument')
+    return bridge.exclusive(async () => {
+      const state = computeSapState(lastJsonLine(await runScript('status')) || {}, expected)
+      if (!state.ready) throw writeError('SAP_NOT_READY', 'SAP er ikke klar', { sapState: state.state })
+      const dir = await fs.promises.mkdtemp(path.join(tempRoot, 'countpoint-pidoc-'))
+      try {
+        const result = lastJsonLine(await runScript('pidoc-status', [dir, 'status.txt', request.docNo, request.year, counts ? 'counts' : '-'], { timeoutMs: STATUS_TIMEOUT_MS }))
+        if (!result?.ok) throw scriptFailure(result, 'Status i SAP')
+        let items = []
+        if (result.exists === true && result.items === 'saved') {
+          try {
+            items = parseStatusItems(await fs.promises.readFile(path.join(dir, 'status.txt'), 'utf8'))
+          } catch (error) {
+            throw writeError('PIDOC_SAP_FAILED', `Status i SAP kunne ikke læse positionerne (${error?.code || error?.message})`)
+          }
+        }
+        const text = value => String(value ?? '').trim()
+        const read = text(result.counts) || 'skipped'
+        return {
+          exists: result.exists === true,
+          message: text(result.message),
+          reference: text(result.reference).toUpperCase(),
+          plant: text(result.plant).toUpperCase(),
+          sloc: text(result.sloc).toUpperCase(),
+          counted: level(result.zstat),
+          posted: level(result.dstat),
+          deleted: level(result.lstat),
+          // Quantities MI05 did not read to the end are not known: never a number that looks like a count.
+          items: read === 'read' ? items : items.map(item => ({ ...item, counted: null, zeroCount: false, serialCount: null, serials: null })),
+          counts: { read, message: text(result.countsMessage) },
+        }
+      } finally {
+        await fs.promises.rm(dir, { recursive: true, force: true })
+      }
+    })
+  }
+
+  return { createDocument, printDocument, enterSerials, enterCounts, postDocuments, deleteDocument, checkDocument, statusDocument }
 }
 
 module.exports = { createPiDocWriter }

@@ -69,6 +69,7 @@ const { createAuthService, loadDeviceSecret } = require('./authService.cjs')
 const { createAccountService } = require('./accountService.cjs')
 const { createImprovementsService } = require('./improvements.cjs')
 const { createLinksService } = require('./links.cjs')
+const { createGuideFeedbackService, KEY: GUIDE_FEEDBACK_KEY } = require('./guideFeedback.cjs')
 const { createImprovementsDirectory } = require('./improvementsDirectory.cjs')
 const { createMultiplayerService } = require('./multiplayer.cjs')
 const { createHighFivesService } = require('./highFives.cjs')
@@ -85,7 +86,8 @@ const { eraseUserData } = require('./userErasure.cjs')
 const { eraseSharedUserData } = require('./sharedErasure.cjs')
 const { createTeamReader, registeredTeamDir, registeredWarehouseTeamDir } = require('./teamReadPolicy.cjs')
 const { isSameTeamTarget } = require('./teamSwitch.cjs')
-const { PLATFORM_SHARED_KV_KEYS } = require('./libraryKeys.cjs')
+const { PLATFORM_SHARED_KV_KEYS, LIBRARIES } = require('./libraryKeys.cjs')
+const { countWaitingAccessRequests } = require('./guideGrants.cjs')
 const { createTrustedWindow } = require('./trustedWindow.cjs')
 const { withFileLockAsync } = require('./fileLock.cjs')
 const { exportBackup } = require('./backupPolicy.cjs')
@@ -333,6 +335,7 @@ function createDebouncedBroadcast(delayMs = 100) {
         if (pendingKeys.has('improvement-cases')) broadcast('improvements:changed')
         if (pendingKeys.has('high-fives')) broadcast('highFives:changed')
         if (pendingKeys.has('link-library')) broadcast('links:changed')
+        if (pendingKeys.has(GUIDE_FEEDBACK_KEY)) broadcast('guide-feedback:changed')
         if ([...pendingKeys].some(key => key.startsWith('nisse-finds-'))) broadcast('nisse:changed')
         if (pendingKeys.has('multiplayer-index')) multiplayerHooks.indexChangedOnDisk()
         pendingKeys.clear()
@@ -1057,6 +1060,43 @@ app.whenReady().then(() => {
   ipcMain.handle('links:snapshot', async event => links.snapshot((await sharedActor(event))))
   ipcMain.handle('links:command', async (event, input) => links.command((await sharedActor(event)), input))
   ipcMain.handle('links:open', async (event, linkId) => links.open((await sharedActor(event)), linkId))
+  // Guide feedback needs the full auth actor (home role, teams): sharedActor rewrites the role.
+  let guideFeedbackStore = null
+  const guideFeedbackStoreFor = () => {
+    if (storageStartedDisconnected || !storageConnected) throw Object.assign(new Error('FEEDBACK_UNAVAILABLE'), { code: 'FEEDBACK_UNAVAILABLE' })
+    const directory = path.join(platformRoot, '_shared')
+    if (!guideFeedbackStore || guideFeedbackStore.dataDir !== directory) guideFeedbackStore = createSharedStore(directory)
+    return guideFeedbackStore
+  }
+  // The registry's user directory for guide feedback's sweep of people erased or renamed on 1.7.0 clients. Read without
+  // blocking the main thread and kept for a minute; `fresh` confirms a miss before anyone is pseudonymised.
+  let knownEmailsCache = null
+  const listKnownEmails = async ({ fresh = false } = {}) => {
+    const root = platformRoot
+    if (!fresh && knownEmailsCache && knownEmailsCache.root === root && Date.now() - knownEmailsCache.at < 60000) return knownEmailsCache.emails
+    // A rename on another PC writes the new e-mail into guide-feedback before the directory. While a migration is not
+    // committed the sweep is skipped; checked before the directory read, so a committed one is already in it.
+    if (fresh && (!accountService || await accountService.statusAsync({ role: 'creator' }))) throw new Error('Account migration in progress')
+    const directory = JSON.parse(await fsp.readFile(registry.userDirectoryPath(root), 'utf8'))
+    if (!directory || typeof directory !== 'object' || Array.isArray(directory)) throw new Error('Invalid user directory')
+    const emails = new Set(Object.keys(directory).map(email => email.trim().toLowerCase()).filter(Boolean))
+    try {
+      const creatorEmail = registry.getCreatorEmail(root)
+      if (creatorEmail) emails.add(String(creatorEmail).trim().toLowerCase())
+    } catch { /* the directory alone decides */ }
+    knownEmailsCache = { root, at: Date.now(), emails }
+    return emails
+  }
+  const guideFeedback = createGuideFeedbackService({
+    getStore: guideFeedbackStoreFor,
+    readTeamKey: (folderName, key) => storeFor(registeredTeamDir(platformRoot, registry.listTeams(platformRoot), folderName).directory).getAsync(key, { skipCache: true }),
+    readSharedKey: key => guideFeedbackStoreFor().getAsync(key, { skipCache: true }),
+    listTeams: () => registry.listTeams(platformRoot),
+    listKnownEmails,
+    onChanged: () => broadcast('guide-feedback:changed'),
+  })
+  ipcMain.handle('guide-feedback:snapshot', async event => guideFeedback.snapshot(await authService.currentAsync(event.sender.id)))
+  ipcMain.handle('guide-feedback:command', async (event, input) => guideFeedback.command(await authService.currentAsync(event.sender.id), input))
   // Warehouse Management (Optælling) for TCD and TRR: the open hub is the team, data in "<team>\lagerstyring".
   const warehouseTeamDir = team => registeredWarehouseTeamDir(platformRoot, registry.listTeams(platformRoot), team).directory
   warehouse = registerWarehouse({
@@ -1174,7 +1214,7 @@ app.whenReady().then(() => {
     if (isPrivateKey(key)) throw Object.assign(new Error('AUTH_FORBIDDEN'), { code: 'AUTH_FORBIDDEN' })
     return (await kvTarget(key, event)).deleteAsync(key)
   })
-  ipcMain.handle('kv:keys', async () => (await store.keysAsync()).filter(key => !key.startsWith('__') && !key.startsWith('account-') && key !== 'active-sessions' && key !== 'improvement-cases' && key !== 'multiplayer-index' && key !== 'high-fives' && key !== 'link-library'))
+  ipcMain.handle('kv:keys', async () => (await store.keysAsync()).filter(key => !key.startsWith('__') && !key.startsWith('account-') && key !== 'active-sessions' && key !== 'improvement-cases' && key !== 'multiplayer-index' && key !== 'high-fives' && key !== 'link-library' && key !== GUIDE_FEEDBACK_KEY))
   ipcMain.handle('backup:export', () => exportBackup(createStore(store.dataDir)))
   // Atomar array-opdatering under fil-lås; broadcast med det samme så dette
   // vindues useKV-abonnenter opdaterer uden at vente på 2s-polleren.
@@ -1209,7 +1249,7 @@ app.whenReady().then(() => {
       await registry.forgetUserAsync(platformRoot, wanted)
       console.log(`TCD Hub: fælles data for slettet bruger anonymiseret (${shared.games} spil)`)
       multiplayerHooks.usersChanged?.()
-      for (const channel of ['multiplayer:changed', 'improvements:changed', 'highFives:changed', 'links:changed']) broadcast(channel)
+      for (const channel of ['multiplayer:changed', 'improvements:changed', 'highFives:changed', 'links:changed', 'guide-feedback:changed']) broadcast(channel)
     } catch (error) {
       console.warn('TCD Hub: kunne ikke fjerne data for slettet bruger:', error?.message || error)
     }
@@ -1430,7 +1470,7 @@ app.whenReady().then(() => {
     return result
   })
   // The hubs the signed-in person may open, with what is waiting for them as manager in each.
-  // Counted like the bell: vacation requests already seen or dismissed by this person are not waiting.
+  // Counted like the bell: vacation requests seen or dismissed and access requests dismissed by this person are not waiting.
   ipcMain.handle('registry:list-my-hubs', async (event) => {
     const actor = await authService.currentAsync(event.sender.id)
     const teams = registry.listTeams(platformRoot)
@@ -1445,10 +1485,11 @@ app.whenReady().then(() => {
       let pending = 0
       if (manager) {
         const store = teamStore(team)
-        const [users, vacations, seen] = await Promise.all([teamUsers(team), store.getAsync('vacation-entries'), store.getAsync(`seen-vacation-requests-${actor.email}`)])
+        const [users, vacations, seen, guideRequests, knowledgeRequests] = await Promise.all([teamUsers(team), store.getAsync('vacation-entries'), store.getAsync(`seen-vacation-requests-${actor.email}`), store.getAsync(LIBRARIES.guides.requests), store.getAsync(LIBRARIES.knowledge.requests)])
         const seenIds = new Set(Array.isArray(seen) ? seen : [])
         const waitingVacations = Array.isArray(vacations) ? vacations.filter(entry => entry?.status === 'pending' && !seenIds.has(entry.id) && !dismissedIds.has(`vacation-${entry.id}`)).length : 0
-        pending = Object.values(users || {}).filter(user => user?.status === 'pending').length + waitingVacations
+        const waitingAccess = countWaitingAccessRequests(guideRequests, dismissedIds, 'guides') + countWaitingAccessRequests(knowledgeRequests, dismissedIds, 'knowledge')
+        pending = Object.values(users || {}).filter(user => user?.status === 'pending').length + waitingVacations + waitingAccess
       }
       return { ...team, home, manager, pending, active: team.folderName === currentTeamFolder }
     }))
@@ -1743,7 +1784,7 @@ const CLOSE_WHILE_SAVING_MAX_MS = 3 * 60 * 1000
 let uiLanguage = 'da'
 // IPC-kanaler der kan skrive brugerdata. En skrivning der stadig er i auth-tjek
 // har endnu ikke registreret sig i whenWritesSettled, så den skal ventes ud først.
-const QUIT_WRITE_CHANNEL_PREFIXES = ['ipc:kv:', 'ipc:multiplayer:', 'ipc:improvements:', 'ipc:highFives:', 'ipc:links:', 'ipc:nisse:', 'ipc:warehouse:', 'ipc:registry:', 'ipc:auth:', 'ipc:assistant:record']
+const QUIT_WRITE_CHANNEL_PREFIXES = ['ipc:kv:', 'ipc:multiplayer:', 'ipc:improvements:', 'ipc:highFives:', 'ipc:links:', 'ipc:guide-feedback:', 'ipc:nisse:', 'ipc:warehouse:', 'ipc:registry:', 'ipc:auth:', 'ipc:assistant:record']
 const isQuitWriteChannel = label => QUIT_WRITE_CHANNEL_PREFIXES.some(prefix => label.startsWith(prefix))
 let quitFlushed = false
 app.on('before-quit', event => {

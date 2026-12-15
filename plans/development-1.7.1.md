@@ -36,15 +36,15 @@ To forskellige ting giver advarsler (og en tredje viste sig undervejs, se C):
 **B. Hovedgrenen `main` på GitHub.** GitHub viser 53 advarsler (32 høje, 17 mellem, 4 lave), fordi Dependabot kun ser på `main`, og `main` står på version 1.5.7 (PR #15). Advarslerne handler altså om en gammel pakkeliste, ikke om 1.7.0.
 
 - [x] PR #20 fra `release/1.7.0` til `main` oprettet 03.12 (godkendt af Jacob). Fletter rent (kontrolleret med `git merge-tree`, ingen konflikter; `main` har kun 5 flettecommits ud over udgivelserne).
-- [ ] Flet PR #20. IKKE gjort: CodeQL-tjekket fejler med 15 fund i koden (14 høje), og `github-ops.cjs merge-pr` nægter at flette, når et tjek fejler. Samme grund har holdt #16 til #19 åbne siden 1.6.7.
-- [ ] De to fund under A forsvinder først fra GitHub, når 1.7.1 er udgivet og flettet ind i `main`.
+- [x] Flet PR #20: overhalet af PR #21 (`release/1.7.1`), som blev flettet 03.12 med grønt CodeQL-tjek. #20 lukkede af sig selv som flettet. Baggrund: CodeQL-tjekket fejlede på #16 til #20 med 15 fund i koden, og `github-ops.cjs merge-pr` nægter at flette, når et tjek fejler.
+- [x] De to fund under A er væk fra GitHub: Dependabot viser 0 åbne efter fletningen af 1.7.1.
 
 **C. Kodescanning (CodeQL).** 11 åbne fund på `main` og 15 i den nuværende kode. Se [kodescanning-codeql-plan.md](./kodescanning-codeql-plan.md), som er vejen til at få både B og C i mål.
 
 - [x] Fase 1 (de sikre rettelser i egen kode) udført 03.12: 11 af de 15 fund er rettet ved kilden, og ét er vurderet til ikke at være en svaghed.
 - [x] Fase 2 (login-sessionen) udført 03.12: ingen reel svaghed og ingen kodeændring. Alle 52 konti har PBKDF2-hash.
 - [x] Fase 3 (fire fund, der ikke er svagheder) udført 03.12: #1, #3, #10 og #12 er afvist på GitHub med begrundelse.
-- [ ] Fase 4 (scanning af `develop/1.7.1`, udgivelse og fletning ind i `main`).
+- [x] Fase 4 udført 03.12: CodeQL grøn på PR #21, 1.7.1 udgivet på GitHub og flettet ind i `main`. Kodescanning 0 åbne og Dependabot 0 åbne.
 
 ## Fase 3 - åbne punkter fra 1.7.0
 
@@ -59,8 +59,10 @@ To forskellige ting giver advarsler (og en tredje viste sig undervejs, se C):
 
 - [x] Releasebuild 1.7.1 (03.12.2026, godkendt af Jacob): `develop/1.7.1` ved `144b9b2`, `npm.cmd run electron:build`, `release/Supply Chain Hub-1.7.1-win.zip` (242.810.916 bytes, SHA-256 `c823715bf8255979555dd8e6cacc36c6df13689e870b2e2ba12241d00eb5f3a3`). Tests før build: tsc 0 fejl, node-tests 2561 bestået (1 skip), vitest 1916 bestået (1 skip). CodeQL på PR #21 (`144b9b2`) grøn: kun de fire afviste fund. app.asar kontrolleret for version 1.7.1 og rettelserne. `verify-packaged-release` ikke kørt, fordi Supply Chain Hub 1.7.0 kørte på PC'en.
 - 1.7.1 udgives KUN på GitHub. Den lægges ikke ud på opdateringsdrevet på M: (Jacobs beslutning 03.12). Kollegerne bliver på 1.7.0, til 1.7.2 er klar.
-- [ ] GitHub-release og push af `develop/1.7.1`, `release/1.7.1` og tag `v1.7.1`. Brug den fulde commit-id til `github-ops.cjs release` (den korte gav 422).
-- [ ] Udgiv zip'en på opdateringsdrevet på M: (brugerens trin).
+- [x] GitHub-release og push af `develop/1.7.1`, `release/1.7.1` og tag `v1.7.1` (03.12.2026): releasen står som "Latest" med `Supply.Chain.Hub-1.7.1-win.zip` (242.810.916 bytes), SHA-256 `c823715bf8255979555dd8e6cacc36c6df13689e870b2e2ba12241d00eb5f3a3`, samme som lokalt. Tagget og `release/1.7.1` peger på `8ca2441`. Før push blev de nye commits gennemsøgt for nøgler uden fund. Husk den fulde commit-id til `github-ops.cjs release` (den korte gav 422 ved 1.7.0).
+- [x] PR #21 (`release/1.7.1` til `main`) flettet 03.12 med `github-ops.cjs merge-pr` og grønne tjek: `main` står på 1.7.1 (`19991a9`). PR #16 til #20 lukkede af sig selv som flettet.
+- [x] Kontrolleret på GitHub efter fletningen: kodescanning på `main` 0 åbne (4 afviste, 8 rettede), Dependabot 0 åbne (før 53).
+- [ ] Ikke udgivet på opdateringsdrevet på M:, og det skal den heller ikke (se ovenfor).
 
 ## Backlog
 

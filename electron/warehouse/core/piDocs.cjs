@@ -6,7 +6,7 @@ const MANAGER_ROLES = new Set(['manager', 'status-manager'])
 const ACTIVE = new Set(['created', 'printed', 'counted', 'unknown'])
 /** Next step per status, and the role that does it. */
 const NEXT = Object.freeze({ created: 'print', printed: 'count', counted: 'post' })
-const ACTION_ROLE = Object.freeze({ create: 'manager', print: 'manager', post: 'manager', delete: 'manager', count: 'admin', resolve: 'manager' })
+const ACTION_ROLE = Object.freeze({ create: 'manager', print: 'manager', post: 'manager', delete: 'manager', count: 'admin', resolve: 'manager', applySap: 'manager' })
 
 /**
  * 'unknown': SAP may have done a step whose result the app could not read (or could not record). It is stored as the
@@ -28,8 +28,17 @@ function codeError(code, message) {
   return error
 }
 
-/** Everything with serial numbers goes through ZMS_COUNT_SERIAL; without serial numbers MI04 (quantity only). */
-function transactionFor({ serialManaged }) {
+/** Blocked serial numbers go into MI04 with the quantity (verified in QS4, on in PS4 from 15.12.2026); other serial lists into ZMS_COUNT_SERIAL. */
+function transactionFor({ serialManaged, stockType }) {
+  return serialManaged && stockType !== 'blocked' ? 'ZMS_COUNT_SERIAL' : 'MI04'
+}
+
+/**
+ * The transaction stored on a line. 1.7.0 counts a line in ZMS_COUNT_SERIAL when it says so and otherwise in MI04 with a
+ * quantity only, which cannot answer SAP's serial number dialog. So a serial line keeps saying ZMS_COUNT_SERIAL, also for
+ * blocked stock, and a 1.7.0 admin keeps its own path. Where 1.7.2 counts it is decided when counting (transactionFor).
+ */
+function storedTransaction({ serialManaged }) {
   return serialManaged ? 'ZMS_COUNT_SERIAL' : 'MI04'
 }
 
@@ -58,11 +67,11 @@ function planDocument({ rows, docs = [], materials, sloc, stockType }) {
     if (row.status !== 'approved') throw codeError('PIDOC_NOT_APPROVED', `${material} er ikke godkendt`)
     if (row.serialLinesAtApproval) throw codeError('APPROVED_WITH_SERIAL_LINES', approvedWithLinesText(material))
     if (taken.has(lineKey(material, sloc, stockType))) throw codeError('PIDOC_EXISTS', `${material} har allerede et SAP-dokument`)
-    return { material, description: row.description || '', kind: row.kind, serialManaged: row.serialManaged === true, transaction: transactionFor(row) }
+    return { material, description: row.description || '', kind: row.kind, serialManaged: row.serialManaged === true, transaction: storedTransaction(row) }
   })
   if (lines.some(line => line.kind === 'new') && lines.length > 1) throw codeError('PIDOC_ONE_NEW', 'Nye terminaler (-0) får ét dokument pr. materiale')
   if (new Set(lines.map(line => line.kind)).size > 1) throw codeError('PIDOC_MIXED', 'Brugte terminaler og tilbehør skal på hver sit dokument')
-  if (new Set(lines.map(line => line.transaction)).size > 1) throw codeError('PIDOC_MIXED', 'Tilbehør med og uden serienumre skal på hver sit dokument')
+  if (new Set(lines.map(line => line.serialManaged)).size > 1) throw codeError('PIDOC_MIXED', 'Tilbehør med og uden serienumre skal på hver sit dokument')
   return { sloc, stockType, kind: lines[0].kind, transaction: lines[0].transaction, lines }
 }
 
@@ -74,6 +83,8 @@ function refusal({ action, role, email, doc }) {
   if (needs === 'admin' && role !== 'admin') return 'Kun admins lægger antal og serienumre på'
   if (action === 'create') return null
   if (!doc) return 'Dokumentet findes ikke'
+  // "Ret Optælling til SAP": whatever the status, SAP's answer decides what may be taken over (piDocService.status).
+  if (action === 'applySap') return null
   const status = statusOf(doc)
   if (action === 'resolve') return status === 'unknown' ? null : 'Dokumentet venter ikke på en afklaring'
   if (status === 'unknown') return 'Optælling ved ikke, om SAP har gemt. En manager skal afklare dokumentet først'

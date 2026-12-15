@@ -8,6 +8,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.7.2',
+    items: [
+      'Optælling: scanninger kunne sidde fast i "Offline · venter", selvom PC\'en var online, fordi en fil på M: var låst. Nu kommer de igennem alligevel, og mærket skelner mellem Offline og "Ikke gemt på M:"',
+      'Optælling: tryk på mærket med de ventende scanninger for at se, hvilke scanninger og serienumre der endnu ikke er gemt på M:. Du kan kopiere listen og trykke "Send nu"',
+      'Optælling: "Læg antal på" for et SAP-dokument med spærret lager (blocked stock) bruger nu MI04, også med serienumre',
+      'Optælling: "Tjek i SAP" på hvert SAP-dokument viser, om SAP har dokumentet som slettet, talt eller bogført, med antal og serienumre. Alle i optællingen kan tjekke',
+      'Optælling: er et dokument ændret eller slettet direkte i SAP, kan en manager rette Optælling til det, SAP viser, med ét klik. Rettelsen står på dokumentet',
+      'Guide Bibliotek og Knowledge Base: "Se guide" i et andet teams fane åbner nu guiden, og billeder og Word-filer hentes fra det rigtige team',
+      'Adgang til en guide i et andet team gælder nu, indtil en manager fjerner den, i stedet for kun 2 dage. Managere kan se, hvem der har adgang, under "Har adgang" i Manager Panel',
+      'Du kan søge om adgang for hele dit team, og guides du har adgang til, står under "Fra andre teams" i dit eget bibliotek',
+      'Notifikationer: managere får besked, når nogen søger om adgang, og du får besked, når din anmodning er godkendt, afvist eller adgangen er fjernet',
+      'Guide Bibliotek og Knowledge Base: du kan melde en fejl eller foreslå ny tekst direkte fra guiden. Hold musen over et trin og tryk på flaget, eller brug knappen i toppen af en Word-guide',
+      'Guidens ansvarlige får besked om fejlmeldinger og finder dem under "Review og kladder". "Ret guiden" sender rettelsen gennem det normale review, og du får besked, når den er rettet eller afvist',
+    ],
+  },
+  {
     version: '1.7.1',
     items: [
       'Hubert: ord i Word-guides, der var adskilt af et tabulatortegn eller et linjeskift, blev skrevet sammen i Huberts søgning. Nu står de hver for sig, så Hubert finder dem',

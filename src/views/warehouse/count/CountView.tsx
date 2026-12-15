@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowsClockwise, ArrowsOut, CloudCheck, CloudSlash, FileXls, LockSimple, LockSimpleOpen, Plus, Trash } from '@phosphor-icons/react'
+import { ArrowLeft, ArrowsClockwise, ArrowsOut, FileXls, LockSimple, LockSimpleOpen, Plus, Trash } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,7 @@ import { ProgressPanel } from './ProgressPanel'
 import { RefetchDialog } from './RefetchDialog'
 import { ScanPanel } from './ScanPanel'
 import { unsentHint, unsentPcText } from './since'
+import { SyncBadge, UnsentDialog } from './UnsentDialog'
 import { currentWarehouseLanguage, t } from '@/lib/warehouse/text'
 
 const POLL_MS = 5000
@@ -55,6 +56,7 @@ export function CountView({ id, user, initialTab, onBack }: { id: string; user: 
   const [fullscreen, setFullscreen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [refetchOpen, setRefetchOpen] = useState(false)
+  const [unsentOpen, setUnsentOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const loading = useRef(false)
   const left = useRef(false)
@@ -271,7 +273,7 @@ export function CountView({ id, user, initialTab, onBack }: { id: string; user: 
               <h1 className="truncate text-2xl font-semibold tracking-tight">{meta.name}</h1>
               <Badge variant={meta.status === 'open' ? 'default' : 'secondary'}>{meta.status === 'open' ? t('Åben', 'Open') : t('Afsluttet', 'Closed')}</Badge>
               {locked && <Badge variant="outline" className="gap-1"><LockSimple size={12} /> {t('Status låst', 'Status locked')}</Badge>}
-              <SyncBadge state={state} />
+              <SyncBadge journal={state.journal} onOpen={() => setUnsentOpen(true)} />
             </div>
             <p className="text-sm text-muted-foreground">
               {scopeText(meta.scope)} · {t('Ansvarlig', 'Responsible')}: {meta.owner.name} · {t('SAP hentet', 'SAP fetched')} {formatDateTime(meta.fetchedAt)}
@@ -338,16 +340,8 @@ export function CountView({ id, user, initialTab, onBack }: { id: string; user: 
       {tab === 'doc' && <DocPanel {...props} />}
 
       {refetchOpen && <RefetchDialog id={id} onClose={() => setRefetchOpen(false)} onApplied={async () => { setRefetchOpen(false); await Promise.all([reloadOpen(), refresh()]) }} />}
+      {unsentOpen && <UnsentDialog id={id} journal={state.journal} unsent={state.unsent ?? []} onClose={() => setUnsentOpen(false)} onSent={refresh} />}
       {deleteOpen && <DeleteCountDialog id={id} name={meta.name} onClose={() => setDeleteOpen(false)} onDeleted={() => { left.current = true; onBack() }} />}
     </div>
   )
-}
-
-function SyncBadge({ state }: { state: CountState }) {
-  const { journal } = state
-  if (!journal.online) {
-    return <Badge variant="destructive" className="gap-1"><CloudSlash size={14} /> Offline · {t(`${journal.pending} venter`, `${journal.pending} waiting`)}</Badge>
-  }
-  if (journal.pending > 0) return <Badge variant="outline" className="gap-1"><ArrowsClockwise size={14} className="animate-spin" /> {t('Sender', 'Sending')} {journal.pending}</Badge>
-  return <Badge variant="outline" className="gap-1 text-muted-foreground"><CloudCheck size={14} /> {t('Gemt på M:', 'Saved on M:')}</Badge>
 }

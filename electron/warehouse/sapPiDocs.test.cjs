@@ -365,6 +365,40 @@ test('quantities: MI04 for the whole document; 0 is allowed (Zero Count)', async
   await assert.rejects(writer.enterCounts({ docNo: '105000894', year: '2026', entries: [{ material: 'R1', qty: 1.5 }] }), { code: 'PIDOC_INVALID' })
 })
 
+test('QS4 MI04: preserve short serials including leading zeros and require a verified result for every item', async () => {
+  const calls = []
+  let answer = { ok: true, items: 2 }
+  const runScript = async (name, args) => {
+    calls.push([name, fs.readFileSync(path.join(args[3], args[4]), 'utf8')])
+    return JSON.stringify(answer)
+  }
+  const writer = writerFor({ runScript, system: 'QS4' })
+  const request = { docNo: '105000894', year: '2026', entries: [{ material: 'R1', qty: 2, serials: ['0012', '0034'] }, { material: 'R2', qty: 0, serials: [] }] }
+  await assert.rejects(writer.enterCounts(request), { code: 'PIDOC_UNKNOWN' })
+  assert.deepEqual(calls, [['pidoc-count', 'R1\t2\t0012,0034\r\nR2\t0\t']])
+  answer = { ok: true, items: 2, verifiedSerialItems: 2, message: 'saved' }
+  assert.deepEqual(await writer.enterCounts(request), { message: 'saved' })
+  answer = { ok: false, error: 'serial-dialog-unrecognized' }
+  await assert.rejects(writer.enterCounts(request), /MI04.*serienummer/i)
+  answer = { ok: false, error: 'serials-differ: R1' }
+  await assert.rejects(writer.enterCounts(request), err => err.code === 'PIDOC_NOT_COUNTED' && /R1/.test(err.message) && /MI05/.test(err.message))
+})
+
+test('MI04: refuse duplicate, invalid and missing serials, in QS4 and in PS4 alike', async () => {
+  const runScript = async () => assert.fail('invalid input must not reach SAP')
+  const request = serials => ({ docNo: '105000894', year: '2026', entries: [{ material: 'R1', qty: 2, serials }] })
+  for (const system of ['QS4', 'PS4']) {
+    const writer = writerFor({ runScript, system })
+    for (const list of [['A', 'a'], ['A', 'B\tC'], ['A'], null]) {
+      await assert.rejects(writer.enterCounts(request(list)), { code: 'PIDOC_INVALID' }, `${system} ${JSON.stringify(list)}`)
+    }
+  }
+  const calls = []
+  const ps4 = writerFor({ runScript: async (name, args) => { calls.push([name, args[0], fs.readFileSync(path.join(args[3], args[4]), 'utf8')]); return JSON.stringify({ ok: true, items: 1, verifiedSerialItems: 1, message: 'saved' }) }, system: 'PS4' })
+  assert.deepEqual(await ps4.enterCounts(request(['A', 'B'])), { message: 'saved' })
+  assert.deepEqual(calls, [['pidoc-count', 'PS4', 'R1\t2\tA,B']], 'blocked serials go to MI04 in PS4 too')
+})
+
 test('posting: MI20 for several documents; MI22 decides what was posted; the material document comes from the message', async () => {
   const calls = []
   const clip = []
@@ -610,13 +644,14 @@ test('a SAP session not logged on in English stops every PI script with "Log på
   assert.deepEqual(names, ['pidoc-create', 'pidoc-print', 'pidoc-serials', 'pidoc-count', 'pidoc-post', 'pidoc-delete'])
 })
 
-// The scripts cannot run here (they change SAP); their source is checked instead. pidoc-check.vbs only reads ("Tjek i
-// SAP"), but it opens its own session on the same rules.
+// The scripts cannot run here (they change SAP); their source is checked instead. pidoc-check.vbs ("Tjek i SAP") and
+// pidoc-status.vbs (a document's status in SAP) only read, but they open their own session on the same rules.
 const PI_SCRIPTS = fs.readdirSync(path.join(__dirname, 'sap')).filter(name => /^pidoc-.*\.vbs$/.test(name))
-const PI_WRITE_SCRIPTS = PI_SCRIPTS.filter(name => name !== 'pidoc-check.vbs')
+const PI_READ_SCRIPTS = ['pidoc-check.vbs', 'pidoc-status.vbs']
+const PI_WRITE_SCRIPTS = PI_SCRIPTS.filter(name => !PI_READ_SCRIPTS.includes(name))
 
 test('every PI script refuses a non-English logon after the system check and before any transaction is filled', () => {
-  assert.deepEqual(PI_SCRIPTS.sort(), ['pidoc-check.vbs', 'pidoc-count.vbs', 'pidoc-create.vbs', 'pidoc-delete.vbs', 'pidoc-post.vbs', 'pidoc-print.vbs', 'pidoc-serials.vbs'])
+  assert.deepEqual(PI_SCRIPTS.sort(), ['pidoc-check.vbs', 'pidoc-count.vbs', 'pidoc-create.vbs', 'pidoc-delete.vbs', 'pidoc-post.vbs', 'pidoc-print.vbs', 'pidoc-serials.vbs', 'pidoc-status.vbs'])
   for (const name of PI_SCRIPTS) {
     const source = fs.readFileSync(path.join(__dirname, 'sap', name), 'utf8')
     const system = source.indexOf('"wrong-system"')
@@ -807,7 +842,7 @@ const SESSION_OPEN = [
 ].join('\r\n')
 
 test('every PI script calls its own window closed only after a clean pass without it, confirmed 300 ms later', () => {
-  assert.equal(PI_SCRIPTS.length, 7)
+  assert.equal(PI_SCRIPTS.length, 8)
   for (const name of PI_SCRIPTS) {
     const source = fs.readFileSync(path.join(__dirname, 'sap', name), 'utf8')
     assert.ok(source.includes(SESSION_OPEN), `${name}: the guarded SessionOpen`)
@@ -985,6 +1020,102 @@ test('"Tjek i SAP" against the fake SAP of dev mode', async () => {
   const writer = createPiDocWriter({ bridge: BRIDGE, runScript: fixtures, clipboard: null, system: 'QS4', tempRoot: os.tmpdir(), waitSeconds: 300 })
   assert.deepEqual(await writer.checkDocument({ reference: 'CPABC123', docNo: null, year: '2026' }), { docs: [], counted: [], messages: { mi22: 'S: (fixture) nothing on the reference', mi20: '' } })
   assert.deepEqual(await writer.checkDocument({ reference: 'CPABC123', docNo: '105900001', year: '2026' }), { docs: [{ docNo: '105900001', materials: ['FIXTURE'], active: true, posted: false, status: 'Doc. Active' }], counted: ['FIXTURE'], messages: { mi22: '', mi20: '' } })
+})
+
+// ---- A document's status in SAP (read only): MI03 and, for a counted document, MI05 ----
+
+const STATUS_HEADER = { ok: true, exists: true, zstat: 'X', dstat: '', lstat: '', reference: 'CPA3387F67A3EC', plant: 'D301', sloc: 'D000', items: 'saved', counts: 'read', countsMessage: '' }
+// item, material, stock type, deleted, counted, zero count, number of serial numbers, serial numbers (as the script saves them)
+const STATUS_ITEMS = ['1\tINT4100-3841-0\t4\t\t2\t\t2\t310223407670,310223407751', '2\tR092-0038\t1\tX\t\t\t\t', '3\tR133-0032\t4\t\t0\tX\t\t'].join('\r\n')
+/** A pidoc-status runner that saves the items it is given (null: none) and answers like the script. */
+function statusSetup({ answer = STATUS_HEADER, items = STATUS_ITEMS, status = readyFor('QS4') } = {}) {
+  const calls = []
+  const queue = []
+  const bridge = { exclusive: job => { queue.push('exclusive'); return job() }, handOver: () => { throw new Error('a read never hands SAP over') } }
+  const runScript = async (name, args, options) => {
+    calls.push({ name, args, options })
+    if (name === 'status') return status
+    if (answer.items === 'saved' && items !== null) fs.writeFileSync(path.join(args[0], args[1]), items)
+    return `noise\r\n${JSON.stringify(answer)}`
+  }
+  return { writer: createPiDocWriter({ bridge, runScript, clipboard: null, system: 'QS4', tempRoot: os.tmpdir(), waitSeconds: 300 }), calls, queue }
+}
+
+test('a document\'s status in SAP: MI03 and, when asked for, MI05 in the SAP queue after the status check; header, items, quantities and serial numbers', async () => {
+  const { writer, calls, queue } = statusSetup()
+  assert.deepEqual(await writer.statusDocument({ docNo: '105000917', year: '2026', counts: true }), {
+    exists: true, message: '', reference: 'CPA3387F67A3EC', plant: 'D301', sloc: 'D000', counted: 'all', posted: 'none', deleted: 'none',
+    items: [
+      { item: 1, material: 'INT4100-3841-0', stockType: 'blocked', deleted: false, counted: 2, zeroCount: false, serialCount: 2, serials: ['310223407670', '310223407751'] },
+      { item: 2, material: 'R092-0038', stockType: 'unrestricted', deleted: true, counted: null, zeroCount: false, serialCount: null, serials: null },
+      { item: 3, material: 'R133-0032', stockType: 'blocked', deleted: false, counted: 0, zeroCount: true, serialCount: null, serials: null },
+    ],
+    counts: { read: 'read', message: '' },
+  })
+  assert.deepEqual(calls.map(call => call.name), ['status', 'pidoc-status'])
+  assert.deepEqual(calls[1].args.slice(1), ['status.txt', '105000917', '2026', 'counts'])
+  assert.ok(calls[1].options.timeoutMs >= 10 * 60 * 1000, 'long serial lists take time')
+  assert.equal(calls[1].options.onLine, undefined, 'nobody waits for the user')
+  assert.deepEqual(queue, ['exclusive'], 'a read holds the queue to the end')
+  assert.equal(fs.existsSync(calls[1].args[0]), false, 'the file is removed again')
+  // MI05 locks the document while it is open: quantities and serial numbers are read only when asked for.
+  const plain = statusSetup({ answer: { ...STATUS_HEADER, counts: 'skipped' }, items: '1\tINT4100-3841-0\t4\t\t\t\t\t' })
+  assert.deepEqual((await plain.writer.statusDocument({ docNo: '105000917', year: '2026' })).counts, { read: 'skipped', message: '' })
+  assert.equal(plain.calls[1].args[4], '-')
+})
+
+test('a document\'s status in SAP: partly counted and posted, deleted, and a document SAP does not have', async () => {
+  const partly = statusSetup({ answer: { ...STATUS_HEADER, zstat: 'A', dstat: 'A', lstat: 'X' } })
+  assert.deepEqual((({ counted, posted, deleted }) => ({ counted, posted, deleted }))(await partly.writer.statusDocument({ docNo: '105000917', year: '2026' })), { counted: 'partly', posted: 'partly', deleted: 'all' })
+  const missing = statusSetup({ answer: { ok: true, exists: false, message: 'E: Document 105999999 does not exist in calendar year 2026', items: 'none', counts: 'skipped', countsMessage: '' } })
+  assert.deepEqual(await missing.writer.statusDocument({ docNo: '105999999', year: '2026' }), { exists: false, message: 'E: Document 105999999 does not exist in calendar year 2026', reference: '', plant: '', sloc: '', counted: 'none', posted: 'none', deleted: 'none', items: [], counts: { read: 'skipped', message: '' } })
+})
+
+test('a document\'s status in SAP: quantities and serial numbers SAP would not show are said, and the rest is still answered', async () => {
+  const lockedText = 'E: User D00K418 blocks physical inventory document 105000917 2026'
+  const { writer } = statusSetup({ answer: { ...STATUS_HEADER, counts: 'locked', countsMessage: lockedText }, items: '1\tINT4100-3841-0\t4\t\t\t\t\t' })
+  const result = await writer.statusDocument({ docNo: '105000917', year: '2026', counts: true })
+  assert.deepEqual(result.counts, { read: 'locked', message: lockedText })
+  assert.deepEqual(result.items, [{ item: 1, material: 'INT4100-3841-0', stockType: 'blocked', deleted: false, counted: null, zeroCount: false, serialCount: null, serials: null }])
+})
+
+test('a document\'s status in SAP: a zero count SAP shows without a quantity is counted as 0', async () => {
+  const { writer } = statusSetup({ items: '1\tR133-0032\t4\t\t\tX\t\t' })
+  const [item] = (await writer.statusDocument({ docNo: '105000917', year: '2026', counts: true })).items
+  assert.deepEqual([item.counted, item.zeroCount], [0, true])
+})
+
+test('a document\'s status in SAP: a bad request, SAP not ready, a non-English logon, no access or a missing answer stop it', async () => {
+  const bad = statusSetup()
+  for (const request of [{ docNo: '12345', year: '2026' }, { docNo: '105000917', year: '26' }]) await assert.rejects(bad.writer.statusDocument(request), { code: 'PIDOC_INVALID' }, JSON.stringify(request))
+  assert.deepEqual(bad.calls, [], 'SAP is not asked')
+  const otherClient = JSON.stringify({ running: true, scripting: true, connections: [{ disabledByServer: false, sessions: [{ busy: false, popup: false, system: 'QS4', client: '200', user: 'JREMMER', transaction: 'SESSION_MANAGER' }] }] })
+  const notReady = statusSetup({ status: otherClient })
+  await assert.rejects(notReady.writer.statusDocument({ docNo: '105000917', year: '2026' }), { code: 'SAP_NOT_READY', sapState: 'wrong-system' })
+  assert.deepEqual(notReady.calls.map(call => call.name), ['status'])
+  await assert.rejects(statusSetup({ answer: { ok: false, error: 'language-not-supported' } }).writer.statusDocument({ docNo: '105000917', year: '2026' }), { code: 'PIDOC_SAP_LANGUAGE' })
+  await assert.rejects(statusSetup({ answer: { ok: false, error: 'no-access-mi03' } }).writer.statusDocument({ docNo: '105000917', year: '2026' }), { code: 'SAP_NO_ACCESS' })
+  await assert.rejects(statusSetup({ items: null }).writer.statusDocument({ docNo: '105000917', year: '2026' }), { code: 'PIDOC_SAP_FAILED' }, 'items said saved but missing')
+})
+
+test('pidoc-status.vbs only reads: MI03 and MI05, never saves, and closes its session also behind a popup', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'sap', 'pidoc-status.vbs'), 'utf8')
+  const lines = source.split('\r\n')
+  assert.equal(source.split('\n').length, lines.length, 'CRLF line endings')
+  assert.equal(lines.filter(line => line.includes('stage')).length, 0, 'nobody waits for the user')
+  assert.deepEqual([...new Set([...source.matchAll(/okcd"\)\.Text = "(\/n[^"]*)"/g)].map(match => match[1]))].sort(), ['/nMI03', '/nMI05'], 'display in MI03, serial numbers in MI05')
+  assert.deepEqual([...new Set([...source.matchAll(/sendVKey (\d+)/g)].map(match => match[1]))].sort(), ['0', '12', '5', '82'], 'Enter, F12, F5 (overview) and Page Down; never Save')
+  assert.deepEqual([...new Set([...source.matchAll(/tbar\[1\]\/btn\[(\d+)\]/g)].map(match => match[1]))].sort(), ['16', '25'], 'only header data (MI03) and the serial numbers entered (MI05)')
+  assert.equal(/tbar\[0\]\/btn\[11\]/.test(source), false, 'never Save')
+  const count = fs.readFileSync(path.join(__dirname, 'sap', 'pidoc-count.vbs'), 'utf8')
+  const shared = text => text.slice(text.indexOf('Const SERIAL_TABLE'), text.indexOf('End Function', text.indexOf('Function SerialTableValues(')) + 'End Function'.length)
+  assert.ok(shared(source).length > 500 && shared(source) === shared(count), 'the serial number table is read exactly as in pidoc-count.vbs')
+  const openMi05 = text => text.slice(text.indexOf('Function OpenMi05('), text.indexOf('End Function', text.indexOf('Function OpenMi05(')) + 'End Function'.length)
+  assert.ok(openMi05(source).length > 500 && openMi05(source) === openMi05(count), 'MI05 is opened exactly as in pidoc-count.vbs')
+  assert.match(source, /^  said = OpenMi05\(1\)\r$/m, 'a status read does not wait for a document another session holds')
+  assert.match(count, /^  If Len\(OpenMi05\(12\)\) > 0 Then Exit Function\r$/m, 'the check after Save waits up to a minute for a document another session holds')
+  assert.ok(source.includes('conn.CloseSession ownId'), 'a popup left open must not keep the session and its lock on the document')
+  assert.match(source, /^Const COUNTS_SECONDS = 240\r$/m, 'MI05 is left well before the 10 minutes the app waits')
 })
 
 test('pidoc-check.vbs only lists MI22 and MI20, never hands SAP over and closes its own session', () => {

@@ -13,7 +13,7 @@ const { normalizeMatdoc } = require('./core/sapParsers.cjs')
 const { matdocTarget } = require('./core/matdocTarget.cjs')
 const { scannedSerial } = require('./core/serialInput.cjs')
 const { differenceTotals, archiveLines } = require('./core/archive.cjs')
-const { ACTIVE: ACTIVE_PIDOC, RESERVATION_MS, statusOf } = require('./core/piDocs.cjs')
+const { ACTIVE: ACTIVE_PIDOC, RESERVATION_MS, statusOf, serialFormat } = require('./core/piDocs.cjs')
 /**
  * What has to happen to an open PI document before its count or material can change, per status (det: one, dem: more):
  * created or printed is deleted in MI02, counted can only be posted, unknown waits for a manager, a reservation for MI31.
@@ -75,6 +75,14 @@ const SNAPSHOT_RETRY_MS = 30000
 const NOTICE_CACHE_MS = 15000
 const NOTICE_MAX_AGE_MS = 14 * 24 * 3600 * 1000
 const LIST_LIMIT = 500
+// The list of this PC's events not on M: yet: the newest, a full day of scanning offline.
+const UNSENT_LIMIT = 2000
+const UNSENT_FIELDS = ['serial', 'serials', 'material', 'qty', 'place']
+function unsentItem(event) {
+  const item = { id: event.id, type: event.type, at: event.at }
+  for (const field of UNSENT_FIELDS) if (event[field] !== undefined) item[field] = event[field]
+  return item
+}
 // Scanning svarer fra en cachet kontekst (rettigheder, låse, claims …): højst ~5 s gammel, samme princip som den
 // offline journal. En ældre kontekst opfriskes i baggrunden; scanningen venter højst SCAN_CONTEXT_WAIT_MS på den.
 const SCAN_CONTEXT_FRESH_MS = 5000
@@ -760,6 +768,8 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
       approvals,
       approvedWithSerialLines: [...approvedWithLines(state, approvals)].sort(),
       journal: state.journal.status(),
+      // This PC's own events not on M: yet, so the user can see which scans are waiting.
+      unsent: state.journal.unsent().slice(-UNSENT_LIMIT).map(unsentItem),
       // Other PCs that may still hold scans (from the heartbeats in the journals just read): a warning when closing and approving.
       // A closed count judges them at the close.
       unsentPcs: unsentWriters(state.journalWriters || [], { now: now(), exclude: [state.journal.writer], closedAt: state.meta.status === 'closed' ? state.meta.closedAt : null }).map(({ email, name, since, pending }) => ({ email, name, since, pending })),
@@ -1794,7 +1804,8 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
   }
 
   /**
-   * The serials of one row (material, storage location, stock type) to copy or enter in SAP; long where the rule says so.
+   * The serials of one row (material, storage location, stock type) to copy or enter in SAP; long where the rule says so
+   * for unrestricted stock, always short for blocked stock.
    * Without `forDoc` the serials found in the count; with `forDoc` the list for the count document of the day
    * (SAP's serials of the day minus the ones missing at approval).
    */
@@ -1817,7 +1828,8 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
       short.sort()
     }
     const rule = state.team === 'TCD' ? (await repo.getSerialRules(state.team).catch(() => ({})))[code] : null
-    if (!rule?.[type] || !short.length) return { serials: short, long: false, total: short.length, withoutLong: [], lookedUp: 0 }
+    // Blocked stock always takes the short serials, whatever a stored rule says (serialFormat).
+    if (serialFormat({ stockType: type, rule }) !== 'long' || !short.length) return { serials: short, long: false, total: short.length, withoutLong: [], lookedUp: 0 }
     const cache = await repo.getLongSerials(state.team).catch(() => ({}))
     const longOf = new Map(short.filter(serial => cache[serial]?.long).map(serial => [serial, cache[serial].long]))
     const missing = short.filter(serial => !longOf.has(serial))

@@ -29,6 +29,7 @@ vi.mock('@/components/ui/dialog', async () => {
 })
 
 import { ResolveDialog } from './DocPanel'
+import { CopySerialsButton } from './OverviewPanel'
 
 const doc: PiDoc = {
   id: 'doc-1', reference: 'CP-ABC', status: 'unknown', sloc: '0001', stockType: 'unrestricted', kind: 'new', lines: [],
@@ -64,6 +65,21 @@ beforeEach(() => {
   harness.state = []
   check.mockReset()
   vi.stubGlobal('window', { electronWarehouse: { piDocs: { check } } })
+})
+
+describe('CopySerialsButton', () => {
+  it('copies the short serial numbers for blocked stock, whatever the rule says', () => {
+    const rule = { unrestricted: true, blocked: true }
+    const button = (stockType: 'blocked' | 'unrestricted') => {
+      harness.stateIndex = 0
+      harness.sapButtons = []
+      return renderToStaticMarkup(<CopySerialsButton id="count-1" row={{ material: 'INT1-0', sloc: 'D000', stockType }} rule={rule} forDoc />)
+    }
+    const blocked = button('blocked')
+    expect(blocked).toContain('aria-label="Kopiér serienumre for INT1-0 D000 blocked"')
+    expect(blocked).not.toContain('Lange')
+    expect(button('unrestricted')).toContain('Lange')
+  })
 })
 
 describe('ResolveDialog "Tjek i SAP"', () => {

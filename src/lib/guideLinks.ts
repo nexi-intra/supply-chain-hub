@@ -2,6 +2,7 @@ import type { Guide, GuideSection, GuideStep } from './guideTypes'
 import { guidePlainText } from './guideTypes'
 import { createRichContent, getStepDocument } from './guideRichText'
 import type { GuideRichNode } from './guideRichText'
+import { hasLibraryAccess } from './libraryAccess'
 
 export interface GuideLinkEntry {
   guide: Guide
@@ -27,14 +28,9 @@ export interface GuideLinkSummary {
 
 export function hasGuideLinkAccess(requests: readonly {
   guideId: string; requestingUserEmail: string; requestingTeamCode: string;
-  status: string; requestedAt: string; expiresAt?: string
+  status: string; requestedAt: string; expiresAt?: string; scope?: string
 }[], guideId: string, userEmail: string, homeTeamCode: string, now = Date.now()): boolean {
-  const request = requests.filter(row => row.guideId === guideId && row.requestingUserEmail.trim().toLowerCase() === userEmail.trim().toLowerCase()
-    && row.requestingTeamCode === homeTeamCode).sort((first, second) => second.requestedAt.localeCompare(first.requestedAt))[0]
-  if (!request || request.status !== 'approved') return false
-  if (!request.expiresAt) return true
-  const expiresAt = Date.parse(request.expiresAt)
-  return Number.isFinite(expiresAt) && expiresAt > now
+  return hasLibraryAccess(requests, guideId, userEmail, homeTeamCode, now)
 }
 
 function validatedTarget(target: GuideLinkTarget): GuideLinkTarget | null {

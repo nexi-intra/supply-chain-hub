@@ -94,3 +94,20 @@ test('high-five sender, recipient and operation actor emails follow a rename but
   assert.equal(migrateReferences('other-key', { senderEmail: old }, old, next).senderEmail, old)
   assert.equal(relevantKey('high-fives'), true)
 })
+
+test('accountReferences knows the guide-feedback email fields', () => {
+  const value = {
+    items: [{ id: 'f1', reporterEmail: old, reporterName: 'Old Name', comment: `Ask ${old}`, resolvedBy: old, status: 'fixed' }],
+    operations: [{ id: 'op1', actorEmail: old, fingerprint: 'abc', feedbackId: 'f1' }],
+  }
+  const result = migrateReferences('guide-feedback', value, old, next)
+  assert.equal(result.items[0].reporterEmail, next)
+  assert.equal(result.items[0].resolvedBy, next)
+  assert.equal(result.operations[0].actorEmail, next)
+  assert.equal(result.items[0].reporterName, 'Old Name')
+  assert.equal(result.items[0].comment, `Ask ${old}`)
+  assert.equal(result.operations[0].fingerprint, 'abc')
+  assert.equal(value.items[0].reporterEmail, old)
+  assert.equal(migrateReferences('other-key', { reporterEmail: old }, old, next).reporterEmail, old)
+  assert.equal(relevantKey('guide-feedback'), true)
+})

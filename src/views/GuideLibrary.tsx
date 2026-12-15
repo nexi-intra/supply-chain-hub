@@ -6,8 +6,11 @@ import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Plus, MagnifyingGlass, Books, Brain, Gear, ArrowLeft, Timer, FolderOpen, FileArrowUp, Buildings, LockKey, Clock, CheckCircle, XCircle, Eye, ClipboardText, FileDashed, Trash } from '@phosphor-icons/react'
-import { Guide, GuideAccessRequest } from '@/lib/types'
+import { Plus, MagnifyingGlass, Books, Brain, Gear, ArrowLeft, Timer, FolderOpen, FileArrowUp, Buildings, LockKey, Clock, CheckCircle, XCircle, Eye, ClipboardText, ChatCircleText, FileDashed, Trash, CaretDown, User, UsersThree } from '@phosphor-icons/react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Guide, GuideAccessRequest, type AccessScope } from '@/lib/types'
+import { libraryAccessState } from '@/lib/libraryAccess'
+import { useHubNotifications } from '@/contexts/HubNotificationsContext'
 import { guidePlainText, getReviewStatus, computeNextReviewAt, type ArchivedGuideEntry, type GuideDraft, type GuideReviewRequest } from '@/lib/guideTypes'
 import { GuideSearchIndex } from '@/lib/searchIndex'
 import { bumpVersion, saveVersionSnapshot, listDrafts, deleteDraft, saveDraft, draftLabel } from '@/lib/guideStore'
@@ -20,9 +23,11 @@ import type { GuideImportDraft } from '@/lib/docxImporter'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { GuideCard } from '@/components/GuideCard'
 import { GuideEditor } from '@/components/GuideEditor'
-import { hasGuideLinkAccess, type GuideLinkEntry } from '@/lib/guideLinks'
+import type { GuideLinkEntry } from '@/lib/guideLinks'
+import { filterForeignGuides, grantedForeignGuides, ownLibraryGuides, type ForeignGuide } from '@/lib/libraryGuides'
 import { GuideViewer } from '@/components/GuideViewer'
 import { GuideReviewDashboard } from '@/components/GuideReviewDashboard'
+import { GuideFeedbackQueue } from '@/components/GuideFeedbackQueue'
 import { CategoryManager } from '@/components/CategoryManager'
 import { UserProfile } from '@/components/UserProfile'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -35,6 +40,8 @@ import type { LibraryKind } from '@/lib/libraryConfig'
 import type { RegisteredTeam } from '@/lib/electronRegistryBridge'
 import { getUserRole, type UserRole } from '@/lib/userRoles'
 import { canReviewGuideRequest, hasGuideReviewConflict, isGuideReviewAlreadyApplied, isOpenGuideReview } from '@/lib/guideReview'
+import { FEEDBACK_RECIPIENT_LABELS, feedbackOwnerTeamCode, feedbackRecipientLabel, fixPlan, splitFeedbackByHub, type GuideFeedback } from '@/lib/guideFeedback'
+import { closeReviewThenMarkFixed, feedbackIdsForRequest, saveReviewThenStartFix, tickedOpenFeedbackIds } from '@/lib/guideFeedbackFlow'
 import { removeFromKvArray, upsertInKvArray } from '@/lib/kvArrays'
 import { fileStorage } from '@/lib/fileStorage'
 
@@ -129,27 +136,48 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   // `selectedTeamId === null` betyder "vis mit eget team" (uændret adfærd, resten af filen).
   const [teams, setTeams] = useState<RegisteredTeam[]>([])
   const [currentTeamCode, setCurrentTeamCode] = useState<string | undefined>()
+  // Access checks use the home team, like the server (actor.home). Undefined until loaded: no access is assumed.
+  const [homeTeamCode, setHomeTeamCode] = useState<string | undefined>()
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
+  // The team whose guide is open in the viewer, so its files are read from that team's store.
+  const [viewTeamCode, setViewTeamCode] = useState<string | null>(null)
+  // A proposal or archived version opened from "Review og kladder" is not the published guide, so it cannot be reported.
+  const [viewIsReviewPreview, setViewIsReviewPreview] = useState(false)
+  const { access, feedback } = useHubNotifications()
   const [otherTeamGuides, setOtherTeamGuides] = useState<Guide[]>([])
-  const [foreignLinkTargets, setForeignLinkTargets] = useState<GuideLinkEntry[]>([])
+  // True once the team list has been read (or failed), so "Fra andre teams" knows whether to wait for it.
+  const [teamsLoaded, setTeamsLoaded] = useState(() => !window.electronRegistry)
+  // Guides from other teams the user may read: the "Fra andre teams" section and link targets.
+  const [foreignGuides, setForeignGuides] = useState<ForeignGuide[]>([])
+  const [foreignGuidesLoaded, setForeignGuidesLoaded] = useState(() => !window.electronRegistry)
   const [otherTeamRequests, setOtherTeamRequests] = useState<GuideAccessRequest[]>([])
   const [isLoadingOtherTeamGuides, setIsLoadingOtherTeamGuides] = useState(false)
   const otherTeamRequest = useRef(0)
-  const [submittingRequestGuideId, setSubmittingRequestGuideId] = useState<string | null>(null)
+  // Folder of the other team whose list is on screen; a reload of the same team keeps the list instead of the spinner.
+  const shownOtherTeam = useRef<string | null>(null)
   // `${action}:${id}` for the review/draft action being saved, so its button shows a spinner.
   const [reviewBusyKey, setReviewBusyKey] = useState<string | null>(null)
 
   useEffect(() => {
     if (!window.electronRegistry) return
     // Eget team skal ALDRIG optræde som en "andet team"-fane — der er ingen mening i at
-    // "anmode om adgang" til guides man allerede har fuld adgang til fra starten.
+    // "anmode om adgang" til guides man allerede har fuld adgang til fra starten. Det gælder
+    // både det aktive team og hjemmeteamet (serveren afviser anmodninger til hjemmeteamet).
     Promise.all([
       window.electronRegistry.listTeams(),
       window.electronRegistry.getCurrentTeam(),
-    ]).then(([allTeams, currentTeam]) => {
-      setTeams(allTeams.filter(team => team.teamId !== currentTeam?.teamId))
+      window.electronRegistry.listMyHubs().then(hubs => hubs.find(hub => hub.home)?.folderName, (error) => {
+        console.error('Kunne ikke hente hjemmeteamet:', error)
+        return null
+      }),
+    ]).then(([allTeams, currentTeam, homeCode]) => {
+      // null = listMyHubs failed: fall back to the active team (the behaviour before 1.7.2).
+      const home = homeCode === null ? currentTeam?.folderName : homeCode
+      setTeams(allTeams.filter(team => team.teamId !== currentTeam?.teamId && team.folderName !== home))
       setCurrentTeamCode(currentTeam?.folderName)
+      setHomeTeamCode(home)
     }).catch((error) => console.error('Kunne ikke hente teamlisten:', error))
+      .finally(() => setTeamsLoaded(true))
   }, [])
 
   // Fase 3: eget teams "reelle" bibliotek = lokale guides + delte guides denne guide er tagget
@@ -163,12 +191,29 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     if (own !== undefined && own !== null) return own
     return window.electronRegistry?.readSharedGuideFile<T>(kind, guide.id, key)
   }), [kind])
+  // A guide from another team reads its images and files from that team's store. One loader per team.
+  const foreignFileLoader = useMemo(() => {
+    const loaders = new Map<string, (url: string) => Promise<Blob>>()
+    return (teamCode: string) => {
+      let loader = loaders.get(teamCode)
+      if (!loader) {
+        loader = (url: string) => fileStorage.downloadFile(url, key => window.electronRegistry!.readTeamKey(teamCode, key))
+        loaders.set(teamCode, loader)
+      }
+      return loader
+    }
+  }, [])
 
-  const myGuides = useMemo(() => {
-    const local = (guides || []).filter((g) => !isSharedGuide(g))
-    const shared = (sharedGuides || []).filter((g) => currentTeamCode && g.sharedWithTeamCodes?.includes(currentTeamCode))
-    return [...local, ...shared]
-  }, [guides, sharedGuides, currentTeamCode])
+  const myGuides = useMemo(() => ownLibraryGuides(guides, sharedGuides, currentTeamCode), [guides, sharedGuides, currentTeamCode])
+  // Open reports in this library the user may fix in this hub; shown as a badge on "Review og kladder".
+  const openFeedbackCount = splitFeedbackByHub(feedback.toHandle.filter(item => item.library === kind && item.status === 'open'), currentTeamCode).here.length
+  // "Ret guiden": the guide being fixed and the reports the revision covers, shown beside the editor.
+  const [feedbackFix, setFeedbackFix] = useState<{ guideId: string; selectedIds: string[] } | null>(null)
+  const feedbackFixItems = feedbackFix ? feedback.toHandle.filter(item => item.library === kind && item.guideId === feedbackFix.guideId && item.status === 'open') : []
+
+  const foreignLinkTargets = useMemo<GuideLinkEntry[]>(() => foreignGuides.map(entry => ({
+    guide: entry.guide, scope: 'team', teamCode: entry.teamCode, fileLoader: foreignFileLoader(entry.teamCode),
+  })), [foreignGuides, foreignFileLoader])
 
   const linkTargets = useMemo(() => {
     const entry = (guide: Guide): GuideLinkEntry[] => isSharedGuide(guide)
@@ -181,26 +226,24 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     ]
   }, [myGuides, archivedGuides, currentTeamCode, foreignLinkTargets, sharedFileLoader])
 
+  // One read of items + requests for all other teams, shared by "Fra andre teams" and the link targets.
+  // Read again when the user's own requests change (access.revision), so a new approval shows up at once.
   useEffect(() => {
-    let cancelled = false
+    if (!teamsLoaded) return
     const api = window.electronRegistry
-    setForeignLinkTargets([])
-    if ((!dialogOpen && !viewerOpen) || !api || !currentTeamCode || !teams.length) return
+    if (!api || !homeTeamCode || !teams.length) {
+      setForeignGuides([])
+      setForeignGuidesLoaded(true)
+      return
+    }
+    let cancelled = false
     const selectedTeams = teams.slice(0, 20)
     void api.readTeamsKeys(selectedTeams.map(team => ({ folderName: team.folderName, keys: [keys.items, keys.requests] }))).then(results => {
-      if (cancelled) return
-      const entries: GuideLinkEntry[] = selectedTeams.flatMap((team, index) => {
-        const [rows, grants] = results[index] || []
-        if (!Array.isArray(rows) || !Array.isArray(grants)) return []
-        return (rows as Guide[]).filter(guide => hasGuideLinkAccess(grants as GuideAccessRequest[], guide.id, userEmail, currentTeamCode))
-          .map(guide => ({ guide, scope: 'team' as const, teamCode: team.folderName,
-            fileLoader: (url: string) => fileStorage.downloadFile(url, key => api.readTeamKey(team.folderName, key)),
-          }))
-      })
-      setForeignLinkTargets(entries)
-    }).catch(error => { if (!cancelled) console.error('Could not verify linked team guides:', error) })
+      if (!cancelled) setForeignGuides(grantedForeignGuides(selectedTeams, results, userEmail, homeTeamCode))
+    }).catch(error => { if (!cancelled) console.error('Could not read guides from other teams:', error) })
+      .finally(() => { if (!cancelled) setForeignGuidesLoaded(true) })
     return () => { cancelled = true }
-  }, [dialogOpen, viewerOpen, teams, currentTeamCode, userEmail, keys])
+  }, [teamsLoaded, teams, homeTeamCode, userEmail, keys, access.revision])
 
   // Genindlaeses hver gang editoren lukkes, saa listen afspejler en netop gemt
   // eller forkastet kladde uden at brugeren skal skifte visning.
@@ -253,18 +296,21 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
 
   const loadOtherTeamGuides = () => {
     const request = ++otherTeamRequest.current
-    if (!selectedTeamId) { setIsLoadingOtherTeamGuides(false); return }
-    const team = teams.find(tm => tm.teamId === selectedTeamId)
-    if (!team || !window.electronRegistry) { setIsLoadingOtherTeamGuides(false); return }
-    setIsLoadingOtherTeamGuides(true)
+    const team = selectedTeamId ? teams.find(tm => tm.teamId === selectedTeamId) : undefined
+    if (!team || !window.electronRegistry) { shownOtherTeam.current = null; setIsLoadingOtherTeamGuides(false); return }
+    // A reload of the list already on screen (access.revision changed) runs without the spinner.
+    const quiet = shownOtherTeam.current === team.folderName
+    if (!quiet) setIsLoadingOtherTeamGuides(true)
     window.electronRegistry.readTeamKeys(team.folderName, [keys.items, keys.requests]).then(([guidesData, requestsData]) => {
       if (request !== otherTeamRequest.current) return
+      shownOtherTeam.current = team.folderName
       setOtherTeamGuides((guidesData as Guide[]) || [])
       setOtherTeamRequests((requestsData as GuideAccessRequest[]) || [])
     }).catch((error) => {
       if (request !== otherTeamRequest.current) return
       // Uden dette blev spinneren staaende for evigt hvis drevet svigtede.
       console.error('Kunne ikke hente det andet teams guides:', error)
+      if (quiet) return
       setOtherTeamGuides([])
       setOtherTeamRequests([])
       toast.error(t.guideLibrary.loadOtherTeamFailed)
@@ -274,32 +320,24 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   useEffect(() => {
     loadOtherTeamGuides()
     return () => { otherTeamRequest.current++ }
-  }, [selectedTeamId, teams])
+  }, [selectedTeamId, teams, access.revision])
 
   // Anmodningen gemmes i den EJENDE teams egen store (registry:submit-guide-access-request),
   // så deres manager ser den som en helt normal del af deres eget team. Den vises som
   // "afventer" med det samme; skrivningen til det andet teams drev sker i baggrunden.
-  const handleRequestAccess = async (guide: Guide) => {
+  // `scope: 'team'` beder om adgang for hele hjemmeteamet.
+  const handleRequestAccess = (guide: Guide, scope: AccessScope) => {
     const team = teams.find(tm => tm.teamId === selectedTeamId)
     if (!team || !window.electronRegistry) return
     const registry = window.electronRegistry
-    setSubmittingRequestGuideId(guide.id)
-    let requestingTeamCode = currentTeamCode
-    try {
-      if (!requestingTeamCode) requestingTeamCode = (await registry.getCurrentTeam())?.folderName
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t.guideLibrary.accessRequest.submitFailed)
-      return
-    } finally {
-      setSubmittingRequestGuideId(null)
-    }
     const request: GuideAccessRequest = {
       id: newId('guide-access'),
       guideId: guide.id,
       guideTitle: guide.title,
-      requestingTeamCode: requestingTeamCode || '',
+      requestingTeamCode: homeTeamCode || '',
       requestingUserEmail: userEmail,
       requestingUserName: usersByEmail?.[userEmail]?.fullName || userEmail,
+      scope,
       status: 'pending',
       requestedAt: new Date().toISOString(),
     }
@@ -307,7 +345,8 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     setOtherTeamRequests(current => [...current, request])
     toast.success(t.guideLibrary.accessRequest.submitted)
     const submit = kind === 'knowledge' ? registry.submitKnowledgeAccessRequest : registry.submitGuideAccessRequest
-    void trackPendingWrite(Promise.resolve(submit(team.folderName, request))).then((ownRows: unknown) => {
+    void trackPendingWrite(Promise.resolve(submit<GuideAccessRequest>(team.folderName, { guideId: guide.id, scope }))).then((ownRows: unknown) => {
+      access.refresh()
       if (shownFor !== otherTeamRequest.current || !Array.isArray(ownRows)) return
       // Serveren tildeler sit eget id; erstat den viste anmodning med de gemte raekker.
       const saved = ownRows as GuideAccessRequest[]
@@ -319,17 +358,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     })
   }
 
-  // Nyeste anmodning fra MIG for en given guide (der kan i teorien være flere over tid,
-  // fx en afvist efterfulgt af en ny anmodning) — udløbet godkendelse tæller som "ingen".
-  const getMyRequestForGuide = (guideId: string): GuideAccessRequest | undefined => {
-    const mine = otherTeamRequests
-      .filter(r => r.guideId === guideId && r.requestingUserEmail === userEmail)
-      .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))
-    const latest = mine[0]
-    if (latest?.status === 'approved' && latest.expiresAt && new Date(latest.expiresAt) < new Date()) {
-      return undefined
-    }
-    return latest
+  const openOtherTeamGuide = (guide: Guide, teamCode: string) => {
+    setViewTeamCode(teamCode)
+    setViewIsReviewPreview(false)
+    setViewGuide(guide)
+    setViewerOpen(true)
   }
 
   useEffect(() => {
@@ -346,7 +379,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
       if (e.key !== 'Escape') return
       if (categoryManagerOpen) { setCategoryManagerOpen(false); return }
       if (exportDialogOpen) { setExportDialogOpen(false); return }
-      if (viewerOpen) { setViewerOpen(false); setViewGuide(null); return }
+      if (viewerOpen) {
+        // A dialog opened from the viewer (the report form) closes itself first.
+        if (document.querySelectorAll('[data-slot="dialog-content"]').length > 1) return
+        setViewerOpen(false); setViewGuide(null); setViewTeamCode(null); return
+      }
       if (dialogOpen) { setDialogOpen(false); setEditGuide(undefined); setImportDraft(null); return }
       if (isAnyModalOpen()) return
       onNavigateBack()
@@ -404,6 +441,8 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     }
     return filtered
   }, [myGuides, activeCategory, showNeedsReview, searchQuery, searchResults])
+
+  const shownForeignGuides = useMemo(() => filterForeignGuides(foreignGuides, searchQuery, activeCategory), [foreignGuides, searchQuery, activeCategory])
 
   const matchInfoById = useMemo(() => {
     if (!searchResults) return new Map<string, { reference: string; text: string; relevance: number }>()
@@ -475,21 +514,38 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     setEditingReviewRequest(null)
     setEditingAsReviewer(false)
     setImportDraft(null)
+    setFeedbackFix(null)
   }
 
   // Gemmer review-anmodningen i baggrunden. Kladden skjules med det samme og slettes foerst, naar
   // anmodningen er gemt; fejler gemningen, gemmes arbejdet i stedet som kladde, saa intet gaar tabt.
-  const submitReviewInBackground = (request: GuideReviewRequest, draft: GuideDraft) => {
+  // Returnerer om anmodningen blev gemt.
+  const submitReviewInBackground = (request: GuideReviewRequest, draft: GuideDraft): Promise<boolean> => {
     draftWriteSequence.current.set(draft.guideId, (draftWriteSequence.current.get(draft.guideId) || 0) + 1)
     setDraftOverrides((current) => ({ ...current, [draft.guideId]: null }))
-    void saveInBackground(updateReviewRequest(request), {
+    const saved = saveInBackground(updateReviewRequest(request), {
       failure: lt(language === 'da' ? 'Guiden blev ikke gemt på det fælles drev — dit arbejde er bevaret som kladde' : language === 'fi' ? 'Opasta ei tallennettu yhteiselle asemalle — työsi säilytettiin luonnoksena' : language === 'sv' ? 'Guiden sparades inte på den gemensamma enheten — ditt arbete har sparats som utkast' : 'The guide was not saved to the shared drive — your work was kept as a draft'),
-    }).then((saved) => { void changeDraftInBackground(draft.guideId, saved ? null : draft) })
+    })
+    void saved.then((ok) => { void changeDraftInBackground(draft.guideId, ok ? null : draft) })
+    return saved
+  }
+
+  /** Sends the fix to review with the ticked reports, and links them once the request is saved. */
+  const submitFixInBackground = (request: GuideReviewRequest, draft: GuideDraft, feedbackIds: string[]) => {
+    void saveReviewThenStartFix({
+      save: () => submitReviewInBackground(request, draft),
+      send: feedback.command,
+      feedbackIds,
+      reviewRequestId: request.id,
+      reviewTeamCode: currentTeamCode,
+    }).then(({ linkFailed }) => { if (linkFailed) toast.info(t.guideLibrary.feedbackQueue.startFixFailed) })
   }
 
   const handleSaveGuide = async (guide: Guide, changeNote: string | undefined, draft: GuideDraft): Promise<boolean> => {
     const now = Date.now()
     const displayName = usersByEmail?.[userEmail]?.fullName || userEmail
+    const fixedFeedbackIds = feedbackFix ? tickedOpenFeedbackIds(feedbackFix.selectedIds, feedbackFixItems) : []
+    const feedbackIds = feedbackIdsForRequest(editingReviewRequest?.feedbackIds, fixedFeedbackIds)
 
     if (editingReviewRequest) {
       // Rebase ved gen-indsendelse af en opdatering: sammenligningsgrundlaget
@@ -527,8 +583,9 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
         reviewerEditedAt: editingAsReviewer ? now : editingReviewRequest.reviewerEditedAt,
         reviewedBy: undefined,
         reviewedAt: undefined,
+        ...(feedbackIds ? { feedbackIds } : {}),
       }
-      submitReviewInBackground(updated, draft)
+      submitFixInBackground(updated, draft, fixedFeedbackIds)
       toast.success(editingAsReviewer
         ? (language === 'da' ? 'Reviewerens rettelser er gemt i forslaget' : language === 'fi' ? 'Tarkistajan muutokset tallennettiin ehdotukseen' : language === 'sv' ? 'Granskarens ändringar sparades i förslaget' : 'Reviewer changes saved to the proposal')
         : lt(language === 'da' ? 'Guiden er sendt til review igen' : language === 'fi' ? 'Opas lähetettiin uudelleen tarkistettavaksi' : language === 'sv' ? 'Guiden skickades till granskning igen' : 'Guide resubmitted for review'))
@@ -565,8 +622,9 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
       submittedAt: now,
       updatedAt: now,
       changeNote,
+      ...(feedbackIds ? { feedbackIds } : {}),
     }
-    submitReviewInBackground(request, draft)
+    submitFixInBackground(request, draft, fixedFeedbackIds)
     toast.success(lt(language === 'da' ? 'Guiden er sendt til review' : language === 'fi' ? 'Opas lähetettiin tarkistettavaksi' : language === 'sv' ? 'Guiden skickades till granskning' : 'Guide submitted for review'))
     closeGuideEditor()
     setWorkflowView('workflow')
@@ -592,12 +650,42 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     setDialogOpen(true)
   }
 
+  // "Ret guiden" from the feedback queue: a new revision, the user's own open revision, or blocked like "Rediger".
+  const handleFixGuideFromFeedback = (guideId: string, items: GuideFeedback[]) => {
+    const guide = myGuides.find((g) => g.id === guideId)
+    if (!guide) {
+      toast.error(t.guideLibrary.feedbackQueue.guideMissing)
+      return
+    }
+    const plan = fixPlan(guideId, items, reviewRequests || [], userEmail)
+    if (plan.kind === 'blocked') {
+      toast.info(openRequestExistsMessage())
+      return
+    }
+    setFeedbackFix({ guideId, selectedIds: items.filter((item) => item.status === 'open').map((item) => item.id) })
+    if (plan.kind === 'existing') {
+      handleEditReviewRequest(plan.request, false)
+      return
+    }
+    setEditingReviewRequest(null)
+    setEditingAsReviewer(false)
+    setEditGuide(guide)
+    setDialogOpen(true)
+  }
+
+  const openRequestExistsMessage = () => lt(language === 'da' ? 'Der findes allerede en åben anmodning for denne guide' : language === 'fi' ? 'Tälle oppaalle on jo avoin pyyntö' : language === 'sv' ? 'Det finns redan en öppen begäran för den här guiden' : 'An open request already exists for this guide')
+
+  const toggleFeedbackFix = (feedbackId: string) => setFeedbackFix((current) => current && {
+    ...current,
+    selectedIds: current.selectedIds.includes(feedbackId) ? current.selectedIds.filter((id) => id !== feedbackId) : [...current.selectedIds, feedbackId],
+  })
+
   const handleDeleteGuide = (id: string) => {
     const guide = myGuides.find((g) => g.id === id)
     if (!guide) return
     const existingRequest = (reviewRequests || []).find((request) => request.guideId === id && isOpenGuideReview(request))
     if (existingRequest) {
-      toast.info(lt(language === 'da' ? 'Der findes allerede en åben anmodning for denne guide' : language === 'fi' ? 'Tälle oppaalle on jo avoin pyyntö' : language === 'sv' ? 'Det finns redan en öppen begäran för den här guiden' : 'An open request already exists for this guide'))
+      toast.info(openRequestExistsMessage())
       return
     }
     const now = Date.now()
@@ -792,7 +880,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
   /** Sidste trin af en godkendelse. Fejler lukningen (flaky drev), er nyt tryk paa Godkend sikkert, da godkendelse er idempotent. */
   const closeApprovedReview = async (request: GuideReviewRequest): Promise<void> => {
     try {
-      await updateReviewRequest({ ...request, status: 'approved', reviewedBy: userEmail, reviewedAt: Date.now(), updatedAt: Date.now() })
+      await closeReviewThenMarkFixed({
+        close: () => updateReviewRequest({ ...request, status: 'approved', reviewedBy: userEmail, reviewedAt: Date.now(), updatedAt: Date.now() }),
+        send: feedback.command,
+        feedbackIds: request.feedbackIds,
+      })
     } catch (error) {
       console.error('Godkendelsen slog igennem, men anmodningen kunne ikke lukkes:', error)
       toast.error(lt(language === 'da' ? 'Guiden er godkendt, men anmodningen kunne ikke markeres som afsluttet. Tryk Godkend igen for at afslutte den.' : language === 'fi' ? 'Opas hyväksyttiin, mutta pyyntöä ei voitu merkitä valmiiksi. Paina Hyväksy uudelleen.' : language === 'sv' ? 'Guiden godkändes, men begäran kunde inte markeras som slutförd. Tryck på Godkänn igen för att slutföra den.' : 'The guide was approved, but the request could not be marked as completed. Press Approve again to finish it.'))
@@ -843,21 +935,46 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     setDialogOpen(true)
   }, [isImporting])
 
-  const handleViewGuide = (guide: Guide) => {
+  const handleViewGuide = (guide: Guide, reviewPreview = false) => {
+    setViewTeamCode(null)
+    setViewIsReviewPreview(reviewPreview)
     setViewGuide(guide)
     setViewerOpen(true)
   }
 
-  // Deep link (Ctrl+K): open the requested guide once the lists have loaded.
+  // Deep link (Ctrl+K, or an access notification without a team code): open the requested guide once the lists
+  // have loaded. An id not in the own library is looked up in "Fra andre teams" and opened read-only.
   const [requestedGuideId, setRequestedGuideId] = useState<string | null>(() => initialNavigation?.itemId ?? null)
   useEffect(() => {
     if (!requestedGuideId) return
     const requested = myGuides.find(guide => guide.id === requestedGuideId)
-    if (!requested) return
-    setRequestedGuideId(null)
-    handleViewGuide(requested)
+    if (requested) {
+      setRequestedGuideId(null)
+      handleViewGuide(requested)
+      return
+    }
+    const foreign = foreignGuides.find(entry => entry.guide.id === requestedGuideId)
+    if (foreign) {
+      setRequestedGuideId(null)
+      openOtherTeamGuide(foreign.guide, foreign.teamCode)
+      return
+    }
+    if (!foreignGuidesLoaded) return
+    // The other teams are read; read the own lists once, so a slow first load of them does not drop a valid link.
+    let cancelled = false
+    void Promise.all([window.kv.get<Guide[]>(keys.items), window.kv.get<Guide[]>(keys.shared)]).then(([local, shared]) => {
+      if (cancelled) return
+      const own = ownLibraryGuides(local, shared, currentTeamCode).find(guide => guide.id === requestedGuideId)
+      setRequestedGuideId(null)
+      if (own) handleViewGuide(own)
+    }, (error) => {
+      if (cancelled) return
+      console.error('Could not open the requested guide:', error)
+      setRequestedGuideId(null)
+    })
+    return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedGuideId, myGuides])
+  }, [requestedGuideId, myGuides, foreignGuides, foreignGuidesLoaded])
 
   const handleChooseExportRoot = async () => {
     try {
@@ -953,6 +1070,29 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
     )
   }
 
+  const feedbackOwner = viewGuide && !viewIsReviewPreview && window.electronGuideFeedback ? feedbackOwnerTeamCode(viewGuide, viewTeamCode, currentTeamCode) : undefined
+  const recipientLabels = FEEDBACK_RECIPIENT_LABELS[language]
+  // Rendered in both the own-team and the other-team view, so "Vis guide" in another team's tab opens it there.
+  const guideViewer = (
+    <GuideViewer
+      guide={viewGuide}
+      linkTargets={linkTargets}
+      fileLoader={viewTeamCode ? foreignFileLoader(viewTeamCode)
+        : viewGuide && isSharedGuide(viewGuide) ? sharedFileLoader(viewGuide) : undefined}
+      open={viewerOpen}
+      onOpenChange={(open) => {
+        setViewerOpen(open)
+        if (!open) { setViewGuide(null); setViewTeamCode(null) }
+      }}
+      onEdit={viewGuide && !viewTeamCode && myGuides.some(g => g.id === viewGuide.id) ? handleEditGuide : undefined}
+      feedbackTarget={viewGuide && feedbackOwner ? {
+        library: kind,
+        ownerTeamCode: feedbackOwner,
+        recipientLabel: feedbackRecipientLabel(viewGuide.responsibleEmail, usersByEmail, { responsible: lt(recipientLabels.responsible), admins: lt(recipientLabels.admins) }),
+      } : undefined}
+    />
+  )
+
   if (selectedTeamId) {
     const otherTeam = teams.find(team => team.teamId === selectedTeamId)
     return (
@@ -1000,7 +1140,15 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {otherTeamGuides.map((guide) => {
-                  const myRequest = getMyRequestForGuide(guide.id)
+                  const state = libraryAccessState(otherTeamRequests, guide.id, userEmail, homeTeamCode)
+                  const teamPending = state.team?.status === 'pending'
+                  const pendingBadge = (scope: AccessScope) => (
+                    <Badge variant="secondary" className="gap-1.5">
+                      <Clock size={14} weight="bold" />
+                      {scope === 'team' ? t.guideLibrary.accessRequest.pendingTeam : t.guideLibrary.accessRequest.pending}
+                    </Badge>
+                  )
+                  const declined = [state.personal?.status, state.team?.status].some(status => status === 'rejected' || status === 'revoked')
                   return (
                     <div
                       key={guide.id}
@@ -1013,28 +1161,42 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
                           <Badge variant="outline" className="mt-1">{guide.category}</Badge>
                         </div>
                       </div>
-                      <div className="flex-shrink-0">
-                        {myRequest?.status === 'approved' ? (
-                          <Button size="sm" className="gap-1.5" onClick={() => { setViewGuide(guide); setViewerOpen(true) }}>
-                            <Eye size={16} weight="bold" />
-                            {t.guideLibrary.accessRequest.viewGuide}
-                          </Button>
-                        ) : myRequest?.status === 'pending' ? (
-                          <Badge variant="secondary" className="gap-1.5">
-                            <Clock size={14} weight="bold" />
-                            {t.guideLibrary.accessRequest.pending}
-                          </Badge>
+                      <div className="flex-shrink-0 flex flex-col items-end gap-1.5">
+                        {state.hasAccess ? (
+                          <>
+                            <Button size="sm" className="gap-1.5" onClick={() => otherTeam && openOtherTeamGuide(guide, otherTeam.folderName)}>
+                              <Eye size={16} weight="bold" />
+                              {t.guideLibrary.accessRequest.viewGuide}
+                            </Button>
+                            {teamPending ? pendingBadge('team') : state.team?.status !== 'approved' && (
+                              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => handleRequestAccess(guide, 'team')}>
+                                <UsersThree size={16} weight="bold" />
+                                {t.guideLibrary.accessRequest.requestForTeam}
+                              </Button>
+                            )}
+                          </>
+                        ) : teamPending || state.personal?.status === 'pending' ? (
+                          pendingBadge(teamPending ? 'team' : 'user')
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="gap-1.5"
-                            loading={submittingRequestGuideId === guide.id}
-                            onClick={() => handleRequestAccess(guide)}
-                          >
-                            <LockKey size={16} weight="bold" />
-                            {myRequest?.status === 'rejected' ? t.guideLibrary.accessRequest.requestAgain : t.guideLibrary.accessRequest.requestAccess}
-                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button size="sm" variant="outline" className="gap-1.5">
+                                <LockKey size={16} weight="bold" />
+                                {declined ? t.guideLibrary.accessRequest.requestAgain : t.guideLibrary.accessRequest.requestAccess}
+                                <CaretDown size={14} weight="bold" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onSelect={() => handleRequestAccess(guide, 'user')}>
+                                <User size={16} className="mr-2" />
+                                {t.guideLibrary.accessRequest.onlyMe}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => handleRequestAccess(guide, 'team')}>
+                                <UsersThree size={16} className="mr-2" />
+                                {t.guideLibrary.accessRequest.wholeTeam}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         )}
                       </div>
                     </div>
@@ -1044,6 +1206,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
             )}
           </Card>
         </div>
+        {guideViewer}
       </div>
     )
   }
@@ -1096,6 +1259,11 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
                   <ClipboardText size={20} weight="duotone" />
                   <span className="hidden sm:inline">{workflowView === 'workflow' ? lt(language === 'da' ? 'Udgivne guides' : language === 'fi' ? 'Julkaistut oppaat' : language === 'sv' ? 'Publicerade guider' : 'Published guides') : (language === 'da' ? 'Review og kladder' : language === 'fi' ? 'Tarkistukset ja luonnokset' : language === 'sv' ? 'Granskningar och utkast' : 'Reviews and drafts')}</span>
                   {(isGuideReviewer ? pendingReviewCount : myOpenReviewCount) > 0 && <Badge variant="secondary">{isGuideReviewer ? pendingReviewCount : myOpenReviewCount}</Badge>}
+                  {openFeedbackCount > 0 && (
+                    <Badge variant="secondary" className="gap-1" title={t.guideLibrary.feedbackQueue.openBadge.replace('{count}', String(openFeedbackCount))} aria-label={t.guideLibrary.feedbackQueue.openBadge.replace('{count}', String(openFeedbackCount))}>
+                      <ChatCircleText size={12} weight="bold" aria-hidden="true" />{openFeedbackCount}
+                    </Badge>
+                  )}
                 </Button>
                 <Button
                   variant="outline"
@@ -1278,23 +1446,34 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
         )}
 
         {workflowView === 'workflow' ? (
-          <GuideReviewDashboard
-            key={isGuideReviewer ? 'reviewer-workflow' : 'user-workflow'}
-            requests={reviewRequests || []}
-            archivedGuides={archivedGuides || []}
-            userEmail={userEmail}
-            isReviewer={isGuideReviewer}
-            isManager={isManager}
-            onEditRequest={(request, asReviewer) => void runReviewAction(`edit:${request.id}`, () => handleEditReviewRequest(request, asReviewer))}
-            onPreview={handleViewGuide}
-            onApprove={(request) => void runReviewAction(`approve:${request.id}`, () => handleApproveReview(request))}
-            onReturn={(request, comment) => void runReviewAction(`return:${request.id}`, () => handleReturnReview(request, comment))}
-            onWithdraw={(request) => void runReviewAction(`withdraw:${request.id}`, () => handleWithdrawReview(request))}
-            onDiscard={(request) => void runReviewAction(`discard:${request.id}`, () => handleDiscardReview(request))}
-            onClaim={(request) => void runReviewAction(`claim:${request.id}`, () => handleClaimReview(request))}
-            onRestore={(entry) => void runReviewAction(`restore:${entry.id}`, () => handleRestoreArchived(entry))}
-            busyKey={reviewBusyKey}
-          />
+          <>
+            <GuideFeedbackQueue
+              onFixGuide={handleFixGuideFromFeedback}
+              currentTeamCode={currentTeamCode}
+              reviewRequests={reviewRequests || []}
+              onOpenReviewRequest={(request) => {
+                const shown = request.proposedGuide || request.baseGuide
+                if (shown) handleViewGuide(shown, true)
+              }}
+            />
+            <GuideReviewDashboard
+              key={isGuideReviewer ? 'reviewer-workflow' : 'user-workflow'}
+              requests={reviewRequests || []}
+              archivedGuides={archivedGuides || []}
+              userEmail={userEmail}
+              isReviewer={isGuideReviewer}
+              isManager={isManager}
+              onEditRequest={(request, asReviewer) => void runReviewAction(`edit:${request.id}`, () => handleEditReviewRequest(request, asReviewer))}
+              onPreview={guide => handleViewGuide(guide, true)}
+              onApprove={(request) => void runReviewAction(`approve:${request.id}`, () => handleApproveReview(request))}
+              onReturn={(request, comment) => void runReviewAction(`return:${request.id}`, () => handleReturnReview(request, comment))}
+              onWithdraw={(request) => void runReviewAction(`withdraw:${request.id}`, () => handleWithdrawReview(request))}
+              onDiscard={(request) => void runReviewAction(`discard:${request.id}`, () => handleDiscardReview(request))}
+              onClaim={(request) => void runReviewAction(`claim:${request.id}`, () => handleClaimReview(request))}
+              onRestore={(entry) => void runReviewAction(`restore:${entry.id}`, () => handleRestoreArchived(entry))}
+              busyKey={reviewBusyKey}
+            />
+          </>
         ) : filteredGuides.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -1347,6 +1526,39 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
             </AnimatePresence>
           </div>
         )}
+
+        {workflowView !== 'workflow' && !showNeedsReview && shownForeignGuides.length > 0 && (
+          <section className="mt-10">
+            <div className="flex items-center gap-2 mb-4 border-b pb-2">
+              <Buildings size={20} weight="duotone" className="text-primary" />
+              <h2 className="text-lg font-semibold tracking-tight">{t.guideLibrary.fromOtherTeams}</h2>
+              <Badge variant="secondary">{shownForeignGuides.length}</Badge>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {shownForeignGuides.map(({ guide, teamCode, teamName }) => (
+                <div key={`${teamCode}:${guide.id}`} className="flex items-center justify-between gap-3 p-4 rounded-md border bg-card">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <LibraryIcon size={20} className="text-primary flex-shrink-0" weight="duotone" />
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{guide.title}</div>
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {guide.category && <Badge variant="outline">{guide.category}</Badge>}
+                        <Badge variant="secondary" className="gap-1">
+                          <Buildings size={12} weight="bold" />
+                          {teamName}
+                        </Badge>
+                      </div>
+                    </div>
+                  </div>
+                  <Button size="sm" className="gap-1.5 flex-shrink-0" onClick={() => openOtherTeamGuide(guide, teamCode)}>
+                    <Eye size={16} weight="bold" />
+                    {t.guideLibrary.accessRequest.viewGuide}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
 
       <GuideEditor
@@ -1359,6 +1571,7 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
             setResumeDraft(null)
             setEditingReviewRequest(null)
             setEditingAsReviewer(false)
+            setFeedbackFix(null)
           }
         }}
         onSave={handleSaveGuide}
@@ -1384,21 +1597,10 @@ function GuideLibraryContent({ onNavigateBack, onLogout, userEmail }: Omit<Guide
         submitLabel={editingReviewRequest
           ? (editingAsReviewer ? (language === 'da' ? 'Gem reviewerrettelser' : language === 'fi' ? 'Tallenna tarkistajan muutokset' : language === 'sv' ? 'Spara granskarens ändringar' : 'Save reviewer changes') : (language === 'da' ? 'Indsend igen' : language === 'fi' ? 'Lähetä uudelleen' : language === 'sv' ? 'Skicka in igen' : 'Resubmit'))
           : (language === 'da' ? 'Send til review' : language === 'fi' ? 'Lähetä tarkistettavaksi' : language === 'sv' ? 'Skicka till granskning' : 'Submit for review')}
+        feedbackPanel={feedbackFix ? { items: feedbackFixItems, selectedIds: feedbackFix.selectedIds, onToggle: toggleFeedbackFix } : undefined}
       />
 
-      <GuideViewer
-        guide={viewGuide}
-        linkTargets={linkTargets}
-        fileLoader={selectedTeamId ? linkTargets.find(entry => entry.guide.id === viewGuide?.id
-          && entry.teamCode === teams.find(team => team.teamId === selectedTeamId)?.folderName)?.fileLoader
-          : viewGuide && isSharedGuide(viewGuide) ? sharedFileLoader(viewGuide) : undefined}
-        open={viewerOpen}
-        onOpenChange={(open) => {
-          setViewerOpen(open)
-          if (!open) setViewGuide(null)
-        }}
-        onEdit={viewGuide && myGuides.some(g => g.id === viewGuide.id) ? handleEditGuide : undefined}
-      />
+      {guideViewer}
 
       <CategoryManager
         open={categoryManagerOpen}

@@ -2,12 +2,14 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { transactionFor, serialFormat, planDocument, refusal } = require('./piDocs.cjs')
 
-test('transaction: everything with serial numbers in ZMS_COUNT_SERIAL, without in MI04', () => {
+test('transaction: unrestricted serials in ZMS_COUNT_SERIAL, quantities and blocked serials in MI04, in every SAP system', () => {
   assert.equal(transactionFor({ material: 'INT4300-4921-0', kind: 'new', serialManaged: true }), 'ZMS_COUNT_SERIAL')
   assert.equal(transactionFor({ material: 'INT4300-4921-9', kind: 'new', serialManaged: true }), 'ZMS_COUNT_SERIAL')
   assert.equal(transactionFor({ material: 'INT4300-4921-0-R', kind: 'used', serialManaged: true }), 'ZMS_COUNT_SERIAL')
   assert.equal(transactionFor({ material: 'R162-0717', kind: 'accessory', serialManaged: false }), 'MI04')
   assert.equal(transactionFor({ material: 'R170-0001', kind: 'accessory', serialManaged: true }), 'ZMS_COUNT_SERIAL')
+  // Verified in QS4 (105000917 with 12 and 105000918 with 328 serial numbers) and switched on in PS4 on 15.12.2026.
+  assert.equal(transactionFor({ serialManaged: true, stockType: 'blocked' }), 'MI04')
 })
 
 test('serials: blocked always short; unrestricted long only where the rule says so', () => {
@@ -18,6 +20,17 @@ test('serials: blocked always short; unrestricted long only where the rule says 
 
 const row = (material, kind, extra = {}) => ({ material, description: `${material} tekst`, kind, sloc: 'D000', stockType: 'unrestricted', serialManaged: kind !== 'accessory', status: 'approved', ...extra })
 const rows = [row('INT1-0', 'new'), row('INT2-0', 'new'), row('INT1-0-R', 'used'), row('INT2-0-R', 'used'), row('R1', 'accessory'), row('R2', 'accessory'), row('R3', 'accessory', { status: 'open' }), row('R4', 'accessory', { stockType: 'blocked' }), row('R5', 'accessory', { serialManaged: true })]
+
+test('a blocked serial document is stored as 1.7.0 stores it, so a 1.7.0 admin keeps its own path; 1.7.2 counts it in MI04', () => {
+  const serial = row('R6', 'accessory', { stockType: 'blocked', serialManaged: true })
+  const input = { rows: [...rows, serial], materials: ['R6'], sloc: 'D000', stockType: 'blocked' }
+  const plan = planDocument(input)
+  // 1.7.0 counts a line in ZMS_COUNT_SERIAL when its stored transaction says so, else in MI04 with a quantity only,
+  // which cannot answer SAP's serial number dialog.
+  assert.deepEqual([plan.transaction, plan.lines[0].transaction, plan.lines[0].serialManaged], ['ZMS_COUNT_SERIAL', 'ZMS_COUNT_SERIAL', true])
+  assert.equal(transactionFor({ serialManaged: plan.lines[0].serialManaged, stockType: plan.stockType }), 'MI04', 'what 1.7.2 opens')
+  assert.throws(() => planDocument({ ...input, materials: ['R4', 'R6'] }), { code: 'PIDOC_MIXED' })
+})
 
 test('a document: approved materials only, one new terminal or several used terminals or accessories, never twice', () => {
   const terminal = planDocument({ rows, materials: ['int1-0'], sloc: 'D000', stockType: 'unrestricted' })

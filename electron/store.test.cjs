@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { createStore, decideWatchTick, whenWritesSettled } = require('./store.cjs')
+const { createStore, decideWatchTick, whenWritesSettled, parseFileContents } = require('./store.cjs')
 
 test('trusted multi-key capabilities read fresh data, lock every key, and expire', t => {
   const { directory, store } = temporaryStore(t), other = createStore(directory)
@@ -380,6 +380,45 @@ test('sweepStaleTempFilesAsync removes only temp files that are old by both name
   for (const name of [freshName, freshMtime, foreign, 'index.json']) assert.ok(left.includes(name), name)
   assert.ok(!left.includes(stale))
   assert.deepEqual(store.get('index'), { ok: true })
+})
+
+test('setAsync with replaceBlocked: a file that cannot be replaced is moved aside and the new value put in its place', async (t) => {
+  const { directory, store } = temporaryStore(t)
+  await store.setAsync('chunk', { events: [1] })
+  // A handle another PC never let go of: on Windows the file can then not be replaced, only moved (M:, 15.12.2026).
+  const reader = await fs.promises.open(path.join(directory, 'chunk.json'), 'r')
+  t.after(() => reader.close().catch(() => {}))
+  if (process.platform === 'win32') await assert.rejects(store.setAsync('chunk', { events: [1, 2] }), { code: 'EPERM' })
+  await store.setAsync('chunk', { events: [1, 2, 3] }, { replaceBlocked: true })
+  assert.deepEqual(await createStore(directory).getAsync('chunk'), { events: [1, 2, 3] })
+  await reader.close()
+  const aside = fs.readdirSync(directory).filter(name => name.endsWith('.tmp'))
+  assert.equal(aside.length, process.platform === 'win32' ? 1 : 0, 'only the blocked file is left, under a temp name')
+  assert.deepEqual(await store.sweepStaleTempFilesAsync(0), aside, 'the sweep removes it like any temp file left behind')
+  assert.ok(!fs.readdirSync(directory).some(name => name.endsWith('.lock')))
+})
+
+test('setAsync with replaceBlocked: while the key is missing between the two renames each step is tried again, and the new content is never deleted', async (t) => {
+  const { directory, store } = temporaryStore(t)
+  await store.setAsync('chunk', { events: [1] })
+  const target = path.join(directory, 'chunk.json')
+  const rename = fs.promises.rename
+  let drops = 2
+  // The file cannot be replaced (as on M:), only moved; right after it is moved aside, the drive drops `drops` renames.
+  t.mock.method(fs.promises, 'rename', async (from, to) => {
+    if (to === target && fs.existsSync(target)) throw Object.assign(new Error('blocked'), { code: 'EPERM' })
+    if (to === target && drops-- > 0) throw Object.assign(new Error('gone'), { code: 'EIO' })
+    return rename(from, to)
+  })
+  await store.setAsync('chunk', { events: [1, 2] }, { replaceBlocked: true })
+  assert.deepEqual(await createStore(directory).getAsync('chunk'), { events: [1, 2] })
+
+  drops = Infinity
+  await assert.rejects(store.setAsync('chunk', { events: [1, 2, 3] }, { replaceBlocked: true }), { code: 'EPERM' })
+  assert.equal(fs.existsSync(target), false, 'neither could be put back')
+  const kept = fs.readdirSync(directory).filter(name => name.endsWith('.tmp')).map(name => parseFileContents(fs.readFileSync(path.join(directory, name), 'utf8')))
+  assert.ok(kept.some(value => JSON.stringify(value) === JSON.stringify({ events: [1, 2, 3] })), 'the new content is kept as its temp file')
+  assert.ok(kept.some(value => JSON.stringify(value) === JSON.stringify({ events: [1, 2] })), 'and the old one aside')
 })
 
 test('getAsync mirrors get: decrypts, caches, and reports missing keys as undefined', async (t) => {

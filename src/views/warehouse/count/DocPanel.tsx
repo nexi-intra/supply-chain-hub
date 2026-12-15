@@ -11,11 +11,12 @@ import { SapActionButton } from '@/components/warehouse/SapActionButton'
 import { errorCode, errorMaterials, errorMessage } from '@/lib/warehouse/errors'
 import { fetchSteps, formatDateTime, formatNumber } from '@/lib/warehouse/format'
 import { cn } from '@/lib/utils'
-import type { CountDoc, CountDocRow, FetchStep, PiDoc, PiDocList } from '@/types/warehouse'
+import type { CountDoc, CountDocRow, FetchStep, PiDoc, PiDocList, PiDocSapStatus } from '@/types/warehouse'
 import type { PanelProps } from './CountView'
 import { FoundElsewhereNote } from './FoundElsewhere'
 import { CopySerialsButton } from './OverviewPanel'
 import { PiDocsSection } from './PiDocsSection'
+import { SapStatusDialog } from './SapStatusDialog'
 import { t } from '@/lib/warehouse/text'
 
 const rowKey = (row: { material: string; sloc: string; stockType: string }) => `${row.material}|${row.sloc}|${row.stockType}`
@@ -43,6 +44,7 @@ export function DocPanel({ id, open, state }: PanelProps) {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
   const [serialConfirm, setSerialConfirm] = useState<SerialConfirm | null>(null)
   const [resolving, setResolving] = useState<PiDoc | null>(null)
+  const [sapStatus, setSapStatus] = useState<PiDocSapStatus | null>(null)
   const approvalsKey = JSON.stringify(state.approvals)
 
   const load = useCallback(async () => {
@@ -193,6 +195,18 @@ export function DocPanel({ id, open, state }: PanelProps) {
     }
   }
 
+  /** "Tjek i SAP" for any document with an SAP number: SAP is only read, and the answer is shown in a dialog. */
+  const checkStatus = async (item: PiDoc) => {
+    setBusy(`status:${item.id}`)
+    try {
+      setSapStatus(await window.electronWarehouse!.piDocs.status({ id, docId: item.id }))
+    } catch (error) {
+      toast.error(errorMessage(error), { duration: 20000 })
+    } finally {
+      setBusy(null)
+    }
+  }
+
   /** A manager's decision on a document SAP may or may not have; SAP itself is not touched. */
   const resolveDoc = async (item: PiDoc, request: { outcome: 'saved' | 'missing'; docNo: string; reason: string }) => {
     setResolving(null)
@@ -272,7 +286,7 @@ export function DocPanel({ id, open, state }: PanelProps) {
             <Warning size={16} /> {formatNumber(doc.missingApproval)} {doc.missingApproval === 1 ? t('materiale mangler godkendelse og får intet antal.', 'material needs approval and gets no quantity.') : t('materialer mangler godkendelse og får intet antal.', 'materials need approval and get no quantity.')}
           </p>
         )}
-        {piList && <PiDocsSection list={piList} selected={selection} busy={busy} figuresAt={doc.fetchedAt} onCreate={() => void createDoc()} onPrint={item => void printDoc(item)} onCount={item => void countDoc(item)} onPost={items => void postDocs(items)} onDelete={item => void deleteDoc(item)} onResolve={item => setResolving(item)} qtyOf={qtyOf} />}
+        {piList && <PiDocsSection list={piList} selected={selection} busy={busy} figuresAt={doc.fetchedAt} onCreate={() => void createDoc()} onPrint={item => void printDoc(item)} onCount={item => void countDoc(item)} onPost={items => void postDocs(items)} onDelete={item => void deleteDoc(item)} onResolve={item => setResolving(item)} onStatus={item => void checkStatus(item)} qtyOf={qtyOf} />}
         <div className="flex flex-wrap items-center gap-4">
           <Input value={query} onChange={event => setQuery(event.target.value)} placeholder={t('Søg materiale, tekst eller sloc', 'Search material, text or sloc')} className="max-w-xs" />
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={onlyDiff} onCheckedChange={value => setOnlyDiff(value === true)} /> {t('Kun med difference', 'Only with a difference')}</label>
@@ -319,7 +333,7 @@ export function DocPanel({ id, open, state }: PanelProps) {
                   </td>
                   <td className="space-x-1 px-3 py-1.5 text-right whitespace-nowrap">
                     {row.docQty !== null && <CopyQtyButton row={row} />}
-                    {row.approved && row.serialManaged && row.docQty !== null && row.docQty > 0 && <CopySerialsButton id={id} row={row} long={Boolean(open.serialRules?.[row.material]?.[row.stockType])} forDoc />}
+                    {row.approved && row.serialManaged && row.docQty !== null && row.docQty > 0 && <CopySerialsButton id={id} row={row} rule={open.serialRules?.[row.material]} forDoc />}
                   </td>
                 </tr>
               ))}
@@ -344,6 +358,7 @@ export function DocPanel({ id, open, state }: PanelProps) {
           />
         )}
         {resolving && <ResolveDialog countId={id} item={resolving} onCancel={() => setResolving(null)} onResolve={request => void resolveDoc(resolving, request)} />}
+        {sapStatus && <SapStatusDialog countId={id} status={sapStatus} onClose={() => setSapStatus(null)} onApplied={list => { setPiList(list); setSapStatus(null); void load() }} />}
       </CardContent>
     </Card>
   )

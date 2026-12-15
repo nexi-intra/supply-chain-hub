@@ -160,6 +160,8 @@ contextBridge.exposeInMainWorld('electronWarehouse', {
     remove: request => warehouse('pidocs:delete', request),
     resolve: request => warehouse('pidocs:resolve', request),
     check: request => warehouse('pidocs:check', request),
+    status: request => warehouse('pidocs:status', request),
+    applySapStatus: request => warehouse('pidocs:apply-sap-status', request),
   },
   sapCheck: {
     overview: () => warehouse('sap-check:overview'),
@@ -331,6 +333,15 @@ contextBridge.exposeInMainWorld('electronLinks', {
     const listener = () => callback()
     ipcRenderer.on('links:changed', listener)
     return () => ipcRenderer.removeListener('links:changed', listener)
+  },
+})
+contextBridge.exposeInMainWorld('electronGuideFeedback', {
+  snapshot: () => ipcRenderer.invoke('guide-feedback:snapshot'),
+  command: command => ipcRenderer.invoke('guide-feedback:command', command),
+  onChanged: callback => {
+    const listener = () => callback()
+    ipcRenderer.on('guide-feedback:changed', listener)
+    return () => ipcRenderer.removeListener('guide-feedback:changed', listener)
   },
 })
 contextBridge.exposeInMainWorld('electronDesktopNotifications', {

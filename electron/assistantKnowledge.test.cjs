@@ -408,6 +408,31 @@ test('expired external guide grants never become evidence or permit source fetch
   assert.throws(() => api.getGuide('valid', 'TWO', 'outside'), /ikke adgang/)
   assert.ok(!JSON.stringify(query('terminal outside guide')).includes('OUTSIDE_GUIDE_SECRET'))
 })
+test('a team grant lets every home-team member use the guide, and revocation removes it', () => {
+  const { query, stores, api } = fixture()
+  stores.TWO['guide-access-requests'] = [{ id: 'team', guideId: 'outside', requestingUserEmail: 'colleague@test', requestingTeamCode: 'ONE', scope: 'team', status: 'approved', requestedAt: '2026-12-01T00:00:00Z' }]
+  assert.ok(query('terminal outside guide').sources.some(source => source.guideId === 'outside'))
+  assert.match(api.getGuide('valid', 'TWO', 'outside').guide.content, /OUTSIDE_GUIDE_SECRET/)
+  stores.TWO['guide-access-requests'].push({ id: 'team-revoked', guideId: 'outside', requestingUserEmail: 'colleague@test', requestingTeamCode: 'ONE', scope: 'team', status: 'revoked', requestedAt: '2026-12-02T00:00:00Z', revokedBy: 'outside@test', revokedAt: '2026-12-02T00:00:00Z' })
+  assert.throws(() => api.getGuide('valid', 'TWO', 'outside'), /ikke adgang/)
+  assert.ok(!JSON.stringify(query('terminal outside guide')).includes('OUTSIDE_GUIDE_SECRET'))
+})
+test('manager access-request records show team scope and revoked access', () => {
+  const { stores, api } = fixture()
+  stores.ONE.users['me@test'].role = 'manager'
+  stores.ONE['guide-access-requests'] = [
+    { id: 'team', guideId: 'g1', guideTitle: 'Terminal guide', requestingUserEmail: 'colleague@test', requestingUserName: 'Colleague Two', requestingTeamCode: 'TWO', scope: 'team', status: 'revoked', revokedBy: 'peer@test', revokedAt: '2026-09-10T12:00:00Z' },
+    { id: 'personal', guideId: 'g1', guideTitle: 'Terminal guide', requestingUserEmail: 'colleague@test', requestingUserName: 'Colleague Two', requestingTeamCode: 'TWO', status: 'approved' },
+  ]
+  const record = id => api.getRecord({ token: 'valid', moduleId: 'administration', recordId: `guide-access:${id}`, teamId: 'ONE', language: 'da' }).text
+  const team = record('team')
+  assert.match(team, /Colleague Two · TWO · Hele TWO/)
+  assert.match(team, /Status: revoked · adgang fjernet · Colleague Example/)
+  const personal = record('personal')
+  assert.ok(!personal.includes('Hele TWO'))
+  assert.match(personal, /Status: approved(\n|$)/)
+  assert.match(api.getRecord({ token: 'valid', moduleId: 'administration', recordId: 'guide-access:team', teamId: 'ONE', language: 'en' }).text, /All of TWO[\s\S]*access removed/)
+})
 test('local classification cannot override an explicitly unauthorized team', async () => {
   const { api } = fixture()
   const ai = { status: () => ({ installed: true, freeGiB: 5, minimumFreeGiB: 2.75 }), complete: async () => ({ text: '{"modules":["projects"],"terms":[]}' }) }

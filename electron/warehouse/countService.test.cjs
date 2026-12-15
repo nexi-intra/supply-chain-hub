@@ -341,8 +341,11 @@ test('when M: drops out during a count, scanning goes on locally and is uploaded
   const state = await anna.getState(ANNA, id)
   assert.equal(state.serials.found, 1)
   assert.equal(state.journal.online, false)
+  assert.equal(state.journal.problem, 'offline')
+  assert.deepEqual(state.unsent.map(item => [item.type, item.serial, item.place]), [['scan', 'N1', 'A1.1']], 'the scans not on M: yet can be shown')
   offline = false
   assert.equal((await anna.flush(ANNA, id)).ok, true)
+  assert.deepEqual((await anna.getState(ANNA, id)).unsent, [])
 })
 
 test('a count opened once can be opened again and scanned while M: is down (local cache)', async () => {
@@ -934,6 +937,21 @@ test('serial number rules decide per material and stock type whether the long se
   assert.deepEqual(again.serials, ['251427N1', 'N2'])
   assert.deepEqual(ctx.fetcher.longCalls[1].serials, ['N2'], 'the long N1 comes from the shared cache, also on another PC')
   assert.deepEqual((await anna.copySerials(ANNA, id, { ...row, stockType: 'blocked' })).serials, [])
+})
+
+test('blocked stock always takes the short serials, also when a stored rule says otherwise', async () => {
+  const ctx = setup()
+  ctx.sap.mb52[0] = stock('INT4300-4921-0', 'D000', 2, 1, 2000, 1000)
+  ctx.sap.serials.push(serial('B1', 'INT4300-4921-0', 'D000', 'blocked'))
+  const anna = ctx.service('pc1')
+  const preview = await anna.preview(ANNA, { scope: { type: 'slocs', slocs: ['D000'], stockTypes: ['blocked'] } })
+  const { id } = await anna.createCount(ANNA, { token: preview.token, name: 'D000 blocked' })
+  await anna.scan(ANNA, id, { serial: 'B1', place: 'A1.1' })
+  ctx.tick(2000)
+  // setSerialRule never writes a rule for blocked stock, but an older client or a hand-edited file could hold one.
+  ctx.storeFor('TCD').set('serienummerregler', { 'INT4300-4921-0': { unrestricted: true, blocked: true } })
+  assert.deepEqual(await anna.copySerials(ANNA, id, { material: 'INT4300-4921-0', sloc: 'D000', stockType: 'blocked' }), { serials: ['B1'], long: false, total: 1, withoutLong: [], lookedUp: 0 })
+  assert.equal(ctx.fetcher.longCalls.length, 0, 'SAP is never asked for long serials of blocked stock')
 })
 
 test('a manager deletes a whole status with all its counts, also a locked one', async () => {

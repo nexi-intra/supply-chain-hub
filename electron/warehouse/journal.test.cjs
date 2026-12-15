@@ -4,16 +4,22 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { createStore } = require('../store.cjs')
-const { createJournal, readAllJournals, readJournals, unsentWriters, writerKey } = require('./journal.cjs')
+const { createJournal, readAllJournals, readJournals, unsentWriters, writerKey, chunkKey } = require('./journal.cjs')
 
 function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countpoint-journal-'))
   const store = createStore(path.join(root, 'remote'))
   // `holdWrites` / `holdReads` are optional promises the fake drive waits on, to simulate a slow M:.
-  const state = { offline: false, reads: 0, holdWrites: null, holdReads: null, waiting: 0 }
+  // `refuse` is an error code M: answers a save with while it can be reached.
+  const state = { offline: false, refuse: null, reads: 0, holdWrites: null, holdReads: null, waiting: 0 }
   const hold = async gate => { if (!gate) return; state.waiting++; try { await gate } finally { state.waiting-- } }
   const remote = {
-    async setAsync(key, value) { await hold(state.holdWrites); if (state.offline) throw Object.assign(new Error('offline'), { code: 'ENOENT' }); return store.setAsync(key, value) },
+    async setAsync(key, value, options) {
+      await hold(state.holdWrites)
+      if (state.offline) throw Object.assign(new Error('offline'), { code: 'ENOENT' })
+      if (state.refuse) throw Object.assign(new Error('refused'), { code: state.refuse })
+      return store.setAsync(key, value, options)
+    },
     async getAsync(key, options) { await hold(state.holdReads); if (state.offline) throw Object.assign(new Error('offline'), { code: 'EIO' }); state.reads++; return store.getAsync(key, options) },
     async keysAsync() { await hold(state.holdReads); if (state.offline) throw Object.assign(new Error('offline'), { code: 'EIO' }); return store.keysAsync() },
   }
@@ -95,6 +101,55 @@ test('offline: scans are kept locally and uploaded when the drive is back', asyn
   state.offline = false
   assert.deepEqual(await journal.flush(), { ok: true, pending: 0 })
   assert.equal((await readAllJournals({ remote, countId: 'count1abc' })).length, 1)
+})
+
+test('a chunk file another PC holds open does not stop the upload (TRR, 15.12.2026)', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countpoint-journal-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const remote = createStore(path.join(root, 'remote'))
+  let clock = 1000
+  let ids = 0
+  const journal = createJournal({
+    countId: 'count1abc', team: 'TRR', user: { email: 'cara@example.test', name: 'Cara' }, deviceId: 'pc1', localDir: path.join(root, 'local'), remote,
+    now: () => clock++, newId: () => `e${++ids}`, autoFlush: false,
+  })
+  await journal.load()
+  await journal.append({ type: 'scan', serial: 'N1' })
+  assert.deepEqual(await journal.flush(), { ok: true, pending: 0 })
+  const reader = await fs.promises.open(path.join(root, 'remote', `${chunkKey('count1abc', journal.writer, 0)}.json`), 'r')
+  t.after(() => reader.close().catch(() => {}))
+  await journal.append({ type: 'scan', serial: 'N2' })
+  assert.deepEqual(await journal.flush(), { ok: true, pending: 0 })
+  assert.equal(journal.status().lastError, null)
+  const all = await readAllJournals({ remote: createStore(path.join(root, 'remote')), countId: 'count1abc' })
+  assert.deepEqual(all.map(event => event.serial), ['N1', 'N2'])
+})
+
+test('the status tells an unreachable M: from one that refuses the save, and lists the scans not on M: yet', async () => {
+  const { make, state } = setup()
+  const journal = make()
+  await journal.load()
+  await journal.append({ type: 'scan', serial: 'N1', place: 'A1' })
+  await journal.flush()
+  assert.equal(journal.status().problem, null)
+  assert.deepEqual(journal.unsent(), [])
+  state.offline = true
+  await journal.append({ type: 'scan', serial: 'N2', place: 'A2' })
+  await journal.flush()
+  assert.deepEqual([journal.status().problem, journal.status().online], ['offline', false])
+  state.offline = false
+  state.refuse = 'EPERM'
+  await journal.append({ type: 'scan', serial: 'N3', place: 'A3' })
+  await journal.flush()
+  assert.deepEqual([journal.status().problem, journal.status().lastError], ['not-saved', 'EPERM'])
+  assert.deepEqual(journal.unsent().map(event => [event.serial, event.place]), [['N2', 'A2'], ['N3', 'A3']])
+  state.refuse = 'KV_LOCK_BUSY'
+  await journal.flush()
+  assert.equal(journal.status().problem, 'not-saved', 'a lock held elsewhere is not offline either')
+  state.refuse = null
+  assert.deepEqual(await journal.flush(), { ok: true, pending: 0 })
+  assert.equal(journal.status().problem, null)
+  assert.deepEqual(journal.unsent(), [])
 })
 
 test('a lost local file is rebuilt from the drive and never overwrites it with less', async () => {
