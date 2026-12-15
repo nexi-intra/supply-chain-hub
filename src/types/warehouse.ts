@@ -662,6 +662,8 @@ export interface MaterialLock {
 export interface JournalStatus {
   pending: number
   online: boolean
+  /** Why nothing is sent: M: cannot be reached ('offline'), or it answered but refused the save ('not-saved'). */
+  problem?: 'offline' | 'not-saved' | null
   lastError: string | null
   lastFlushAt: number | null
   count: number
@@ -680,6 +682,9 @@ export interface JournalEvent {
   serials?: string[]
   document?: string
 }
+
+/** One of this PC's own events not on M: yet. */
+export type UnsentEvent = Pick<JournalEvent, 'id' | 'type' | 'at' | 'serial' | 'serials' | 'material' | 'qty' | 'place'>
 
 export interface CountState {
   meta: CountMeta
@@ -702,6 +707,8 @@ export interface CountState {
   /** Approved or posted serial-managed materials whose approval held quantity lines (from the journal, so also after the lines are deleted). */
   approvedWithSerialLines?: string[]
   journal: JournalStatus
+  /** This PC's own events not on M: yet (the newest 2000), shown from the save badge. */
+  unsent?: UnsentEvent[]
   /** Other PCs that may hold scans not on M: yet (from their journals' heartbeats). Only a warning. */
   unsentPcs?: UnsentPc[]
   myLastEvents: JournalEvent[]

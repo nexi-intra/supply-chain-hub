@@ -341,8 +341,11 @@ test('when M: drops out during a count, scanning goes on locally and is uploaded
   const state = await anna.getState(ANNA, id)
   assert.equal(state.serials.found, 1)
   assert.equal(state.journal.online, false)
+  assert.equal(state.journal.problem, 'offline')
+  assert.deepEqual(state.unsent.map(item => [item.type, item.serial, item.place]), [['scan', 'N1', 'A1.1']], 'the scans not on M: yet can be shown')
   offline = false
   assert.equal((await anna.flush(ANNA, id)).ok, true)
+  assert.deepEqual((await anna.getState(ANNA, id)).unsent, [])
 })
 
 test('a count opened once can be opened again and scanned while M: is down (local cache)', async () => {

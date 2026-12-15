@@ -14,6 +14,9 @@ const UNSENT_GRACE_MS = 60 * 1000
 // Three heartbeats: two can be late (a slow M:, a sleeping PC) before a PC is named.
 const UNSENT_AFTER_MS = 15 * 60 * 1000
 const KEEPALIVE_MS = 5 * 60 * 1000
+// Codes with which M: answered but refused the save. Not offline, so the user must not be told so.
+const REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY', 'KV_LOCK_BUSY', 'ENOSPC', 'EDQUOT', 'EROFS'])
+const problemOf = code => (!code ? null : REFUSED.has(code) ? 'not-saved' : 'offline')
 
 function writerKey(email, deviceId) {
   return crypto.createHash('sha256').update(`${String(email).toLowerCase()}|${deviceId}`).digest('hex').slice(0, 12)
@@ -213,7 +216,7 @@ function createJournal({ countId, team, user, deviceId, localDir, remote, chunkS
           const slice = snapshot.slice(index * chunkSize, Math.min((index + 1) * chunkSize, target))
           // Heartbeat (add-only fields, 1.6.7 reads `events` and `full` only): when this PC last sent, what it still held, its newest event and a clean exit.
           const heartbeat = { uploadedAt: now(), pendingAtUpload: events.length - index * chunkSize - slice.length, lastEventAt: events.at(-1)?.at ?? null, ...(exit ? { exitedAt: now() } : {}) }
-          await remote.setAsync(chunkKey(countId, writer, index), { writer, by: user.email, full: slice.length === chunkSize, events: slice, ...heartbeat })
+          await remote.setAsync(chunkKey(countId, writer, index), { writer, by: user.email, full: slice.length === chunkSize, events: slice, ...heartbeat }, { replaceBlocked: true })
         }
         uploaded = target
         lastError = null
@@ -228,7 +231,12 @@ function createJournal({ countId, team, user, deviceId, localDir, remote, chunkS
   }
 
   function status() {
-    return { pending: pending(), online: !lastError, lastError, lastFlushAt, count: events.length }
+    return { pending: pending(), online: !lastError, problem: problemOf(lastError), lastError, lastFlushAt, count: events.length }
+  }
+
+  /** This PC's events not on M: yet, oldest first: all of them while the drive's copy is unknown. */
+  function unsent() {
+    return events.slice(remoteKnown ? uploaded : 0)
   }
 
   async function close() {
@@ -249,7 +257,7 @@ function createJournal({ countId, team, user, deviceId, localDir, remote, chunkS
     return Promise.all([local(() => {}), upload(() => {})]).then(() => {}, () => {})
   }
 
-  return { load, append, flush, close, stop, status, events: () => events.slice(), writer }
+  return { load, append, flush, close, stop, status, unsent, events: () => events.slice(), writer }
 }
 
 module.exports = { createJournal, readAllJournals, readJournals, unsentWriters, writerKey, chunkKey, DEFAULT_CHUNK_SIZE, KEEPALIVE_MS }

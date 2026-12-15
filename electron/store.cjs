@@ -18,6 +18,10 @@ const READ_ATTEMPTS = 5
 const WRITE_ATTEMPTS = 30
 const RETRY_DELAY_MS = 100
 const SLOW_OPERATION_MS = 100
+// A file another client keeps a handle on cannot be replaced on Windows/SMB (EPERM), but it can still be moved. On M:
+// 15.12.2026 two scanners' journal chunks stayed unreplaceable for 78 minutes, so nothing they scanned reached M:.
+const REPLACE_BLOCKED_AFTER_MS = 3000
+const PLACE_ATTEMPTS = 5
 
 // Fil-laas for asynkrone (IPC) skrivninger. Med ~40 klienter paa et langsomt
 // SMB-share kolliderer flere klienter ofte om samme noegle. attemptsÃ—delayMs
@@ -368,7 +372,8 @@ function createStore(dataDir, { externallyWatched = false, preparedFiles = null,
     return tmp
   }
 
-  async function commitTmpAsync(key, tmp, value) {
+  async function commitTmpAsync(key, tmp, value, { replaceBlocked = false } = {}) {
+    const startedAt = Date.now()
     let lastError
     for (let attempt = 1; attempt <= WRITE_ATTEMPTS; attempt++) {
       try {
@@ -378,18 +383,48 @@ function createStore(dataDir, { externallyWatched = false, preparedFiles = null,
       } catch (err) {
         lastError = err
         if (!['EPERM', 'EBUSY', 'EACCES'].includes(err.code) || attempt === WRITE_ATTEMPTS) break
+        if (replaceBlocked && Date.now() - startedAt >= REPLACE_BLOCKED_AFTER_MS) break
         await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS))
       }
+    }
+    if (replaceBlocked && ['EPERM', 'EBUSY', 'EACCES'].includes(lastError.code)) {
+      const outcome = await replaceAside(key, tmp, value)
+      if (outcome === 'placed') return
+      // The key is missing on the drive: the new content stays as its temp file (the writer writes it again).
+      if (outcome === 'missing') throw lastError
     }
     try { await fs.promises.unlink(tmp) } catch {}
     throw lastError
   }
 
-  async function setUnlockedAsync(key, value, steps = noSteps) {
+  // The blocked file is renamed to a temp name (the sweep removes it after 24 h) and the new one put in its place. Two
+  // renames are not atomic: while the key is missing, both ways back are tried again, and nothing is deleted.
+  async function replaceAside(key, tmp, value) {
+    const target = filePath(key)
+    const aside = `${target}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`
+    try { await fs.promises.rename(target, aside) } catch { return 'blocked' }
+    for (let attempt = 1; attempt <= PLACE_ATTEMPTS; attempt++) {
+      try {
+        await fs.promises.rename(tmp, target)
+        readCache.set(key, { value, at: Date.now() })
+        console.warn(`KV: "${key}" kunne ikke erstattes og er flyttet til side som ${path.basename(aside)}`)
+        return 'placed'
+      } catch { /* tried again below */ }
+      try {
+        await fs.promises.rename(aside, target)
+        return 'restored'
+      } catch { /* tried again */ }
+      await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS * attempt))
+    }
+    console.error(`KV: "${key}" mangler på drevet. Det nye indhold ligger som ${path.basename(tmp)}, det gamle som ${path.basename(aside)}`)
+    return 'missing'
+  }
+
+  async function setUnlockedAsync(key, value, steps = noSteps, options = {}) {
     const json = jsonOf(value)
     const tmp = await writeTmpAsync(key, json)
     steps.mark('tmp')
-    await commitTmpAsync(key, tmp, value)
+    await commitTmpAsync(key, tmp, value, options)
     steps.mark('omdoeb')
   }
 
@@ -424,8 +459,9 @@ function createStore(dataDir, { externallyWatched = false, preparedFiles = null,
     return run
   }
 
-  function setAsync(key, value) {
-    return timedLockedWrite(key, 'set', steps => setUnlockedAsync(key, value, steps))
+  // replaceBlocked: only for keys with one writer (journal chunks). Readers may miss the key between the two renames.
+  function setAsync(key, value, { replaceBlocked = false } = {}) {
+    return timedLockedWrite(key, 'set', steps => setUnlockedAsync(key, value, steps, { replaceBlocked }))
   }
 
   function deleteAsync(key) {
