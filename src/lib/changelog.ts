@@ -8,6 +8,12 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.7.3',
+    items: [
+      'Optælling: TRR kan nu oprette en optælling af tilbehør i D001, D002 og D003. TCD tæller stadig tilbehør i D000',
+    ],
+  },
+  {
     version: '1.7.2',
     items: [
       'Optælling: scanninger kunne sidde fast i "Offline · venter", selvom PC\'en var online, fordi en fil på M: var låst. Nu kommer de igennem alligevel, og mærket skelner mellem Offline og "Ikke gemt på M:"',

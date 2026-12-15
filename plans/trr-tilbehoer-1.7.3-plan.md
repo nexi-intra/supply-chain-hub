@@ -63,23 +63,23 @@
 **Snitflader:**
 - Producerer: `export type CountGroup = 'terminals' | 'accessories'` og `export function slocAllowed(sloc: string, team: string, stockType: StockType, group: CountGroup): boolean` i `newCountRules.ts`. TCD: kun `D000` ved blocked eller tilbehør. Andre teams: alle deres egne lokationer.
 
-- [ ] **Trin 1: Skriv de fejlende tests.**
+- [x] **Trin 1: Skriv de fejlende tests.**
   - `newCountRules.test.ts`, "TCD counts blocked stock and accessories only in D000": `slocAllowed('D000', 'TCD', 'unrestricted', 'accessories')` er `true`, `('D004', 'TCD', 'unrestricted', 'accessories')` er `false`, `('D004', 'TCD', 'blocked', 'terminals')` er `false` og `('D004', 'TCD', 'unrestricted', 'terminals')` er `true`.
   - Samme fil, "TRR counts accessories and blocked stock on all its storage locations": for `D001`, `D002` og `D003` er både `('…', 'TRR', 'unrestricted', 'accessories')` og `('…', 'TRR', 'blocked', 'accessories')` `true`.
   - `NewCount.test.tsx`, "offers accessories to TRR": `renderToStaticMarkup(<NewCount user={{ … team: 'TRR', storageLocations: ['D001', 'D002', 'D003'] }} onCancel={() => {}} onCreated={() => {}} />)` matcher `/role="radio"[^>]*>Tilbehør</`. Stub `window` med `vi.stubGlobal('window', { electronWarehouse: {} })` som i de andre skærmtests, og omslut med SAP-statusens provider, hvis `useSapStatus` kræver det.
-- [ ] **Trin 2: Kør testene og se dem fejle.** `npx.cmd vitest run src/lib/warehouse/newCountRules.test.ts src/views/warehouse/NewCount.test.tsx`. Forventet: modulet findes ikke, og "Tilbehør" mangler for TRR.
-- [ ] **Trin 3: Kode.**
+- [x] **Trin 2: Kør testene og se dem fejle.** `npx.cmd vitest run src/lib/warehouse/newCountRules.test.ts src/views/warehouse/NewCount.test.tsx`. Forventet: modulet findes ikke, og "Tilbehør" mangler for TRR.
+- [x] **Trin 3: Kode.**
   - Lav `newCountRules.ts`.
   - I `NewCount.tsx`: `allowed(sloc)` kalder `slocAllowed(sloc, user.team, stockChoice, group)`.
   - Valget "Tilbehør" vises for alle (filteret på `hasD000` fjernes).
   - Klikket på "Tilbehør" beholder kun de lokationer, `slocAllowed(…, 'accessories')` tillader.
   - Hjælpeteksten under "Tilbehør" er TCD's nuværende tekst for TCD. For TRR står der: "Tilbehør tælles på de storage locations, du vælger. Tilbehør, der ifølge lagerreglerne ikke hører til dér, vises i forhåndsvisningen." (engelsk: "Accessories are counted on the storage locations you choose. Accessories that do not belong there according to the storage rules are shown in the preview.")
-- [ ] **Trin 4: Hubert.**
+- [x] **Trin 4: Hubert.**
   - `create-count`, trin 2: "Vælg storage locations, Unblocked eller Blocked, og om det er terminaler eller tilbehør. Hos TCD tælles blocked og tilbehør kun i D000. TRR tæller begge dele i D001, D002 og D003."
   - `blocked-unblocked`: trin 1 og 2 siger, at det gælder TCD (D000), og at TRR vælger blandt D001, D002 og D003. `notes` bliver "Hos TCD tælles tilbehør også kun i D000. TRR tæller tilbehør i sine egne storage locations. I oversigten kan du sætte flueben ved \"Vis kun blocked\"."
-- [ ] **Trin 5: Hvad er nyt.** Ny post i `changelog.ts` for 1.7.3: "Optælling: TRR kan nu oprette en optælling af tilbehør i D001, D002 og D003. TCD tæller stadig tilbehør i D000".
-- [ ] **Trin 6: Kør testene og se dem grønne.** Samme vitest-kommando som trin 2, derefter `npx.cmd tsc -b`.
-- [ ] **Trin 7: Commit** "Offer accessory counts to TRR on the new count screen" (med Co-authored-by).
+- [x] **Trin 5: Hvad er nyt.** Ny post i `changelog.ts` for 1.7.3: "Optælling: TRR kan nu oprette en optælling af tilbehør i D001, D002 og D003. TCD tæller stadig tilbehør i D000".
+- [x] **Trin 6: Kør testene og se dem grønne.** Samme vitest-kommando som trin 2, derefter `npx.cmd tsc -b`.
+- [x] **Trin 7: Commit** "Offer accessory counts to TRR on the new count screen" (med Co-authored-by).
 
 ## Fase 3: Kontrol og afprøvning
 
