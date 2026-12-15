@@ -496,6 +496,48 @@ export interface PiDocResolution {
   resolvedBy: { email: string; name: string; at: number } | null
 }
 
+/** How much of a document SAP shows counted, posted or deleted (the header's ZSTAT, DSTAT and LSTAT). */
+export type SapLevel = 'none' | 'partly' | 'all'
+
+/** "Tjek i SAP" for one document: SAP's status beside Optælling's, read in SAP just now. */
+export interface PiDocSapStatus {
+  docId: string
+  docNo: string
+  year: string
+  system: string
+  checkedAt: number
+  app: PiDocStatus
+  sap: 'missing' | 'deleted' | 'posted' | 'counted' | 'partly' | 'active'
+  /** SAP's message for a document it does not have. */
+  message: string
+  reference: { sap: string; app: string }
+  counted: SapLevel
+  posted: SapLevel
+  deleted: SapLevel
+  /** Whether MI05 gave the quantities and serial numbers ('read'), was not needed ('skipped') or why not. */
+  counts: { read: 'read' | 'skipped' | 'locked' | 'no-access' | 'timeout' | 'failed'; message: string }
+  items: { material: string; inApp: boolean; inSap: boolean; deleted: boolean; counted: number | null; zeroCount: boolean; entered: number | null; serials: { sap: number; list: number; same: boolean; missing: string[]; extra: string[] } | null }[]
+  /** Where SAP and Optælling disagree, in plain sentences. */
+  differences: string[]
+  /** What could not be compared. */
+  notes: string[]
+  /** What a manager may take over with "Ret Optælling til SAP"; null: nothing (or nothing safely). */
+  proposal: 'deleted' | 'counted' | 'posted' | null
+  canApply: boolean
+}
+
+/** A status a manager took over from "Tjek i SAP" ("Ret Optælling til SAP"), the status it had, and what SAP showed. */
+export interface PiDocSapCheck {
+  outcome: 'deleted' | 'counted' | 'posted'
+  from: PiDocStatus
+  /** The unknown mark it settled. */
+  unknown?: PiDoc['sapUnknown']
+  sap: { state: PiDocSapStatus['sap']; counted: SapLevel; posted: SapLevel; deleted: SapLevel; reference: string }
+  docNo: string
+  reason: string
+  resolvedBy: { email: string; name: string; at: number }
+}
+
 /** A physical inventory document in SAP, created from CountPoint. */
 export interface PiDoc {
   id: string
@@ -518,6 +560,8 @@ export interface PiDoc {
   materialDoc?: string | null
   differences?: { material: string; book: number; counted: number; diff: number; amount: number }[]
   entered?: Record<string, { qty?: number; serials?: number; by: string; at: number; resolvedBy?: string }>
+  /** What "Læg antal på" opens in SAP (decided in piDocService): MI04 also takes blocked serial numbers. */
+  countIn?: { transaction: 'MI04' | 'ZMS_COUNT_SERIAL'; serials: boolean }
   next: PiDocAction | null
   canNext: boolean
   canDelete: boolean
@@ -526,6 +570,8 @@ export interface PiDoc {
   /** SAP may have taken this step without the app knowing; `detail` is the script's answer. */
   sapUnknown?: { step: PiDocStep; status: PiDocStatus; by: { email: string; name: string; at: number }; detail: string; materials?: { material: string; qty: number }[] }
   sapResolutions?: PiDocResolution[]
+  /** Kept apart from sapResolutions, which clients before 1.7.2 write out as resolved unknown steps. */
+  sapChecks?: PiDocSapCheck[]
   deletedBy?: { email: string; name: string; at: number; message: string }
 }
 
@@ -1348,6 +1394,10 @@ export interface WarehouseBridge {
   resolve(request: { id: string; docId: string; outcome: 'saved' | 'missing'; docNo?: string; reason: string }): Promise<PiDocList>
   /** "Tjek i SAP": reads MI22/MI20 for an unknown document and proposes a decision (same right as `resolve`). Nothing is saved and SAP is not changed. */
   check(request: { id: string; docId: string }): Promise<PiDocCheck>
+  /** "Tjek i SAP" for any document with an SAP number, for everyone in the count: SAP's status beside Optælling's. Nothing is saved and SAP is not changed. */
+  status(request: { id: string; docId: string }): Promise<PiDocSapStatus>
+  /** "Ret Optælling til SAP" (managers): SAP is read again and its status taken over (deleted, counted or posted, only forward). */
+  applySapStatus(request: { id: string; docId: string }): Promise<PiDocList & { applied: 'deleted' | 'counted' | 'posted' }>
   }
   sapCheck: {
     overview(): Promise<SapCheckOverview>

@@ -4,7 +4,7 @@
 // at the documents when the drive failed. A step SAP may have taken without the app knowing marks the document unknown
 // (`sapUnknown`) until a manager resolves it.
 const crypto = require('node:crypto')
-const { planDocument, refusal, statusOf, NEXT, RESERVATION_MS } = require('./core/piDocs.cjs')
+const { planDocument, transactionFor, refusal, statusOf, NEXT, RESERVATION_MS } = require('./core/piDocs.cjs')
 const { approvedWithLinesText, confirmedAll } = require('./core/countDoc.cjs')
 const { createPiDocJournal } = require('./piDocJournal.cjs')
 
@@ -22,6 +22,8 @@ const RESOLUTIONS = new Set(['saved', 'missing'])
 const clean = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 /** The status each step of a PI document leads to. */
 const LEADS_TO = Object.freeze({ create: 'created', count: 'counted', post: 'posted' })
+/** Lines that take serial numbers. Documents printed before 1.7.2 only have their transaction to say so. */
+const hasSerials = line => line.serialManaged === true || line.transaction === 'ZMS_COUNT_SERIAL'
 
 /**
  * Applies what a step did to the stored documents. Used for the write right after SAP and again when this PC's journal is
@@ -73,6 +75,33 @@ const pad = value => String(value).padStart(2, '0')
 const dateTime = ms => { const date = new Date(ms); return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}` }
 /** Up to five materials by name, the rest as a number. */
 const names = list => (list.length > 5 ? `${list.slice(0, 5).join(', ')} og ${list.length - 5} flere` : list.join(', '))
+const upper = value => String(value ?? '').trim().toUpperCase()
+/** Optælling's status as the "Tjek i SAP" sentences say it. */
+const APP_WORDS = Object.freeze({ created: 'oprettet', printed: 'printet', counted: 'talt', posted: 'bogført', deleted: 'slettet', unknown: 'venter på afklaring' })
+// Statuses a document may still move on from: what SAP shows can be taken over from these, never back.
+const OPEN_IN_APP = new Set(['created', 'printed', 'counted', 'unknown'])
+
+/** SAP's state of a document (statusDocument): missing, deleted, posted, counted, partly (counted or posted) or active. */
+function sapStateOf(sap) {
+  if (!sap.exists) return 'missing'
+  if (sap.deleted === 'all') return 'deleted'
+  if (sap.posted === 'all') return 'posted'
+  if (sap.posted === 'partly' || sap.counted === 'partly') return 'partly'
+  return sap.counted === 'all' ? 'counted' : 'active'
+}
+
+/** The sentence when SAP and Optælling disagree on the status; null when they agree. SAP keeps no print status. */
+function statusSentence(state, sap, app) {
+  const said = word => `SAP: ${word}. Optælling: ${APP_WORDS[app] || app}.`
+  if (state === 'missing') return `SAP: findes ikke${sap.message ? ` (${sap.message})` : ''}. Optælling: ${APP_WORDS[app] || app}.`
+  if (state === 'partly') return said(sap.posted === 'partly' ? 'delvist bogført' : 'delvist talt')
+  if (state === 'deleted') return app === 'deleted' ? null : said('slettet')
+  if (state === 'posted') return app === 'posted' ? null : said('bogført')
+  if (state === 'counted') return app === 'counted' ? null : said(app === 'posted' ? 'talt, ikke bogført' : 'talt')
+  if (app === 'counted' || app === 'unknown') return said('ikke talt')
+  if (app === 'posted') return said('ikke bogført')
+  return app === 'deleted' ? said('aktivt') : null
+}
 
 /**
  * The quantities entered come from the SAP figures of the day; old ones would post SAP's movements since then as a
@@ -155,11 +184,22 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     return { rows: doc.rows, fetchedAt: doc.fetchedAt || null, confirmedMissing: doc.confirmedMissing || null, docs: live(all, now()), role }
   }
 
+  /**
+   * What "Læg antal på" opens in SAP for `doc`: MI04 (the quantities, and blocked serial numbers, transactionFor) or
+   * ZMS_COUNT_SERIAL for the other serial numbers (MI04 only for a zero count).
+   */
+  function countIn(doc) {
+    const serials = (doc.lines || []).some(hasSerials)
+    const transaction = serials && transactionFor({ serialManaged: true, stockType: doc.stockType }) !== 'MI04' ? 'ZMS_COUNT_SERIAL' : 'MI04'
+    return { transaction, serials }
+  }
+
   function view(user, role, doc) {
     const status = statusOf(doc)
     const action = NEXT[status] || null
     return {
       ...doc,
+      countIn: countIn(doc),
       status,
       next: action,
       canNext: writeEnabled && action ? refusal({ action, role, email: user.email, doc }) === null : false,
@@ -279,8 +319,7 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
   }
 
   /**
-   * The admin step: the serial list of the day (SAP's serials minus the ones missing at approval) goes through
-   * ZMS_COUNT_SERIAL one material at a time, quantities through MI04
+   * The admin step: MI04 takes quantities and blocked serials. Other serial lists go through ZMS_COUNT_SERIAL
    * ("Antal til dokument"). Every material entered is remembered, so a later failure can be retried without repeating it.
    * The quantities are worked out again from the SAP figures of the day on every call, so these must be fresh (staleFigures).
    * An empty serial list is a Zero Count in MI04, which posts the whole book stock as a loss: unless SAP has none today
@@ -296,6 +335,7 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     const doc = docs.find(item => item.id === docId)
     const reason = refusal({ action: 'count', role, email: user.email, doc })
     if (reason) throw codeError('PIDOC_FORBIDDEN', reason)
+    if (doc.system && doc.system !== system) throw codeError('PIDOC_INVALID', `Dokumentet er fra ${doc.system}, ikke ${system}`)
     const stale = staleFigures({ fetchedAt, docFetchedAt: doc.docFetchedAt, at: now() })
     if (stale) throw codeError('PIDOC_DOC_STALE', stale)
     const done = { ...(doc.entered || {}) }
@@ -322,22 +362,26 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     const rowOf = material => rows.find(item => item.material === material && item.sloc === doc.sloc && item.stockType === doc.stockType)
     // "<material> <sloc>[ blocked]", as DOC_STOCK_MISSING lists them.
     const confirmedAtFetch = new Set(confirmedMissing && confirmedMissing.fetchedAt === fetchedAt && Array.isArray(confirmedMissing.materials) ? confirmedMissing.materials : [])
-    const missing = pending.filter(line => line.transaction !== 'ZMS_COUNT_SERIAL').map(line => rowOf(line.material))
+    // Older printed documents used the transaction as the only indication of serial management (hasSerials).
+    const missing = pending.filter(line => !hasSerials(line)).map(line => rowOf(line.material))
       .filter(row => row?.status === 'approved' && row.sapAtApproval > 0 && row.sapToday === 0)
       .map(row => `${row.material} ${row.sloc}${row.stockType === 'blocked' ? ' blocked' : ''}`)
       .filter(key => !confirmedAtFetch.has(key))
     if (!confirmedAll(missing, confirmMissing)) throw codeError('PIDOC_MISSING_CONFIRM', `Dagens SAP-tal har ingen linje for godkendte materialer, som SAP havde på lager ved godkendelsen. Det sker, hvis eksporten fra SAP fejlede. Hent dagens SAP-tal igen, eller bekræft antallet. Gælder: ${missing.join(', ')}`)
     const serialLists = new Map()
+    const serialsInMi04 = transactionFor({ serialManaged: true, stockType: doc.stockType }) === 'MI04'
     for (const line of pending) {
-      if (line.transaction !== 'ZMS_COUNT_SERIAL') continue
-      const { serials } = await counts.copySerials(user, id, { material: line.material, sloc: doc.sloc, stockType: doc.stockType, forDoc: true })
+      if (!hasSerials(line)) continue
+      const { serials, long } = await counts.copySerials(user, id, { material: line.material, sloc: doc.sloc, stockType: doc.stockType, forDoc: true })
+      if (serialsInMi04 && (long || rowOf(line.material)?.docQty !== serials.length)) throw codeError('PIDOC_INVALID', `Kontrollér antal og korte serienumre for ${line.material} før MI04`)
       serialLists.set(line.material, serials)
     }
     const zero = [...serialLists].filter(([material, serials]) => !serials.length && rowOf(material)?.sapToday !== 0).map(([material]) => material)
     if (!confirmedAll(zero, confirmZero)) throw codeError('PIDOC_ZERO_CONFIRM', `Serienummerlisten er tom, men SAP har lager i dag. Antallet bliver 0, og hele lageret bogføres som tab. Gælder: ${zero.join(', ')}`)
     for (const line of pending) {
-      if (line.transaction === 'ZMS_COUNT_SERIAL') {
+      if (serialLists.has(line.material)) {
         const serials = serialLists.get(line.material)
+        if (serialsInMi04) { quantities.push({ material: line.material, qty: serials.length, serials }); continue }
         if (!serials.length) { quantities.push({ material: line.material, qty: 0 }); continue }
         const result = await inSap(() => writer.enterSerials({ docNo: doc.docNo, year: doc.year, material: line.material, serials }), [{ material: line.material, qty: serials.length }])
         // SAP's own count must be the list sent; anything else would go on to MI20 unnoticed. Counted already by an earlier
@@ -355,7 +399,7 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
       await inSap(() => writer.enterCounts({ docNo: doc.docNo, year: doc.year, entries: quantities }), quantities.map(({ material, qty }) => ({ material, qty })))
       // One write for every quantity entered (was one 20-s write per material).
       const enteredAt = now()
-      for (const entry of quantities) done[entry.material] = { qty: entry.qty, by: lower(user.email), at: enteredAt }
+      for (const entry of quantities) done[entry.material] = { qty: entry.qty, ...(entry.serials ? { serials: entry.serials.length } : {}), by: lower(user.email), at: enteredAt }
     }
     const at = now()
     const change = { kind: 'step', docId, from: ['printed'], by: by(user, at), set: { status: 'counted', countedBy: by(user, at) }, entered: done }
@@ -573,7 +617,144 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     return answer(null, doc.docNo, reason, `SAP har kun antallet for ${names(hit)} på ${doc.docNo}. Tjek dokumentet i SAP (MI03).`)
   }
 
-  return { list: (user, id) => list(user, id, { markMissed: true }), create, print, count, post, remove, resolve, check }
+  /**
+   * Holds SAP's answer (statusDocument) against the stored document: the differences in plain sentences, notes on what
+   * could not be compared, the items side by side, and what a manager may take over (`proposal`: 'deleted', 'counted' or
+   * 'posted', only forward, never from what may be another document, a counted one only with SAP's quantities for every
+   * line). MI02 removes a document that is deleted before it is counted, so one SAP does not have is proposed deleted when
+   * Optælling made it in this system and year. Serial numbers SAP shows for a counted document are held against today's
+   * list (copySerials for the document).
+   */
+  async function compareWithSap(user, id, doc, role, sap) {
+    const app = statusOf(doc)
+    const state = sapStateOf(sap)
+    const lines = doc.lines || []
+    const sapItems = sap.exists ? sap.items || [] : []
+    const byMaterial = new Map(sapItems.map(item => [upper(item.material), item]))
+    const inApp = new Set(lines.map(line => upper(line.material)))
+    const differences = []
+    const notes = []
+    const sentence = statusSentence(state, sap, app)
+    if (sentence) differences.push(sentence)
+    const sameReference = !doc.reference || !sap.reference || upper(doc.reference) === upper(sap.reference)
+    if (!sameReference) differences.push(`Referencen i SAP er ${sap.reference}, men Optællings er ${doc.reference}. Nummeret kan høre til et andet dokument.`)
+    if (sap.exists) {
+      for (const line of lines) {
+        const item = byMaterial.get(upper(line.material))
+        if (!item) differences.push(`${line.material} er ikke på dokumentet i SAP.`)
+        else if (item.deleted && state !== 'deleted') differences.push(`${line.material} er slettet på dokumentet i SAP.`)
+      }
+      for (const item of sapItems) if (!inApp.has(upper(item.material)) && !item.deleted) differences.push(`SAP har ${item.material} på dokumentet, men det har Optælling ikke.`)
+    }
+    const read = sap.counts?.read || 'skipped'
+    if (read !== 'read' && read !== 'skipped') notes.push(`Antal og serienumre kunne ikke læses i SAP: ${sap.counts?.message || read}`)
+    const serialsOf = new Map()
+    if (read === 'read') {
+      for (const line of lines) {
+        const item = byMaterial.get(upper(line.material))
+        if (!item || item.deleted || typeof item.counted !== 'number') continue
+        const entered = doc.entered?.[line.material]
+        if (typeof entered?.qty === 'number' && entered.qty !== item.counted) differences.push(`${line.material}: SAP har talt ${item.counted}, Optælling har lagt ${entered.qty} på.`)
+        if (!hasSerials(line) || !Array.isArray(item.serials)) continue
+        let list
+        try {
+          list = (await counts.copySerials(user, id, { material: line.material, sloc: doc.sloc, stockType: doc.stockType, forDoc: true })).serials
+        } catch (error) {
+          notes.push(`${line.material}: dagens serienummerliste kunne ikke hentes (${error?.code || error?.message}).`)
+          continue
+        }
+        const inSap = [...new Set(item.serials.map(upper))]
+        const onList = [...new Set(list.map(upper))]
+        const missing = onList.filter(serial => !inSap.includes(serial))
+        const extra = inSap.filter(serial => !onList.includes(serial))
+        const serials = { sap: item.serials.length, list: list.length, same: !missing.length && !extra.length && item.serials.length === list.length, missing, extra }
+        serialsOf.set(line.material, serials)
+        if (!serials.same) differences.push(`${line.material}: ${serials.sap} serienumre i SAP og ${serials.list} på dagens liste.${missing.length ? ` Mangler i SAP: ${names(missing)}.` : ''}${extra.length ? ` Ikke på listen: ${names(extra)}.` : ''}`)
+      }
+    }
+    const countedInSap = line => typeof byMaterial.get(upper(line.material))?.counted === 'number'
+    const goneFromSap = state === 'missing' && doc.system === system && Boolean(doc.year)
+    const proposal = !sameReference || !OPEN_IN_APP.has(app) ? null
+      : state === 'deleted' || goneFromSap ? 'deleted'
+        : state === 'posted' ? 'posted'
+          : state === 'counted' && app !== 'counted' && read === 'read' && lines.length && lines.every(countedInSap) ? 'counted'
+            : null
+    if (proposal === 'deleted' && state === 'missing') notes.push('SAP fjerner et dokument helt, når det slettes, før det er talt. Optælling kan derfor rette det til slettet.')
+    const itemOf = (material, item, own) => ({
+      material, inApp: own, inSap: Boolean(item), deleted: Boolean(item?.deleted), counted: item?.counted ?? null, zeroCount: Boolean(item?.zeroCount),
+      entered: own && typeof doc.entered?.[material]?.qty === 'number' ? doc.entered[material].qty : null, serials: serialsOf.get(material) ?? null,
+    })
+    return {
+      app, sap: state, message: sap.message || '', reference: { sap: sap.reference || '', app: doc.reference || '' },
+      counted: sap.counted, posted: sap.posted, deleted: sap.deleted, counts: { read, message: sap.counts?.message || '' },
+      items: [...lines.map(line => itemOf(line.material, byMaterial.get(upper(line.material)), true)), ...sapItems.filter(item => !inApp.has(upper(item.material))).map(item => itemOf(item.material, item, false))],
+      differences, notes, proposal,
+      canApply: proposal !== null && refusal({ action: 'applySap', role, email: user.email, doc }) === null,
+    }
+  }
+
+  /** The stored document with an SAP number in this system, and its year; refused before SAP is asked. */
+  function docInSap(docs, docId) {
+    const doc = docs.find(item => item.id === docId)
+    if (!doc) throw codeError('PIDOC_INVALID', 'Dokumentet findes ikke')
+    if (!DOC_NO.test(String(doc.docNo || ''))) throw codeError('PIDOC_INVALID', 'Dokumentet har intet SAP-nummer endnu. En manager afklarer det under Afklar')
+    if (doc.system && doc.system !== system) throw codeError('PIDOC_INVALID', `Dokumentet er fra ${doc.system}, ikke ${system}`)
+    return { doc, year: doc.year || String(new Date(doc.createdBy?.at || now()).getFullYear()) }
+  }
+
+  /**
+   * "Tjek i SAP" for any document with an SAP number, for everyone in the count: SAP's status beside Optælling's
+   * (compareWithSap). MI05 (quantities and serial numbers) is read only while Optælling has the document open. SAP is
+   * only read and nothing is saved.
+   */
+  async function status(user, id, docId) {
+    const { docs, role } = await context(user, id)
+    const { doc, year } = docInSap(docs, docId)
+    const sap = await writer.statusDocument({ docNo: doc.docNo, year, counts: !['posted', 'deleted'].includes(doc.status) })
+    return { docId: doc.id, docNo: doc.docNo, year, system, checkedAt: now(), ...(await compareWithSap(user, id, doc, role, sap)) }
+  }
+
+  /**
+   * "Ret Optælling til SAP" (managers): SAP is read again right before, so the change rests on what SAP shows now, and
+   * its `proposal` is taken over: deleted (frees the materials), counted with SAP's quantities, or posted (the materials
+   * are marked "Bogført i SAP"). Only statuses 1.7.0 knows are written, so both can run on the same files, and an unknown
+   * mark is settled. A document changed meanwhile is refused (PIDOC_CHANGED). Who, when, from which status and what SAP
+   * showed are added to `sapChecks`; not to `sapResolutions`, which clients before 1.7.2 write out as resolved unknown steps.
+   */
+  async function applySapStatus(user, id, docId) {
+    const { docs, role } = await context(user, id)
+    const refused = refusal({ action: 'applySap', role, email: user.email, doc: docs.find(item => item.id === docId) })
+    if (refused) throw codeError('PIDOC_FORBIDDEN', refused)
+    const { doc, year } = docInSap(docs, docId)
+    const sap = await writer.statusDocument({ docNo: doc.docNo, year, counts: !['posted', 'deleted'].includes(doc.status) })
+    const seen = await compareWithSap(user, id, doc, role, sap)
+    if (!seen.proposal) throw codeError('PIDOC_INVALID', 'SAP viser ikke noget, Optælling kan rette dokumentet til')
+    const at = now()
+    const who = by(user, at)
+    const reason = clean(`Tjek i SAP ${dateTime(at)}: ${seen.differences.join(' ')}`, 500)
+    const quantities = Object.fromEntries(seen.items.filter(item => item.inApp && typeof item.counted === 'number').map(item => [item.material, { qty: item.counted, by: who.email, at, fromSap: true }]))
+    await repo.changePiDocs(user.team, id, all => {
+      const current = all[docId]
+      if (!current || current.status !== doc.status || statusOf(current) !== seen.app) throw changed()
+      const { sapUnknown, ...rest } = current
+      const log = {
+        outcome: seen.proposal, from: current.status, ...(sapUnknown ? { unknown: sapUnknown } : {}),
+        sap: { state: seen.sap, counted: sap.counted, posted: sap.posted, deleted: sap.deleted, reference: seen.reference.sap }, docNo: current.docNo, reason, resolvedBy: who,
+      }
+      const next = seen.proposal === 'deleted' ? { status: 'deleted', deletedBy: { ...who, message: 'Slettet i SAP' } }
+        : seen.proposal === 'counted' ? { status: 'counted', countedBy: who, entered: { ...(rest.entered || {}), ...quantities } }
+          : { status: 'posted', postedBy: who, materialDoc: rest.materialDoc || null, differences: rest.differences || [] }
+      all[docId] = { ...rest, ...next, sapChecks: [...(rest.sapChecks || []), log] }
+      return { all }
+    })
+    if (seen.proposal === 'posted') {
+      const materials = (doc.lines || []).map(line => line.material)
+      await counts.markPosted(user, id, materials).catch(error => console.error('CountPoint: could not mark as posted', materials.join(', '), error?.code || error?.message))
+    }
+    return { ...(await list(user, id)), applied: seen.proposal }
+  }
+
+  return { list: (user, id) => list(user, id, { markMissed: true }), create, print, count, post, remove, resolve, check, status, applySapStatus }
 }
 
 module.exports = { createPiDocService }

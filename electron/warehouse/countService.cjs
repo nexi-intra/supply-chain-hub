@@ -13,7 +13,7 @@ const { normalizeMatdoc } = require('./core/sapParsers.cjs')
 const { matdocTarget } = require('./core/matdocTarget.cjs')
 const { scannedSerial } = require('./core/serialInput.cjs')
 const { differenceTotals, archiveLines } = require('./core/archive.cjs')
-const { ACTIVE: ACTIVE_PIDOC, RESERVATION_MS, statusOf } = require('./core/piDocs.cjs')
+const { ACTIVE: ACTIVE_PIDOC, RESERVATION_MS, statusOf, serialFormat } = require('./core/piDocs.cjs')
 /**
  * What has to happen to an open PI document before its count or material can change, per status (det: one, dem: more):
  * created or printed is deleted in MI02, counted can only be posted, unknown waits for a manager, a reservation for MI31.
@@ -1804,7 +1804,8 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
   }
 
   /**
-   * The serials of one row (material, storage location, stock type) to copy or enter in SAP; long where the rule says so.
+   * The serials of one row (material, storage location, stock type) to copy or enter in SAP; long where the rule says so
+   * for unrestricted stock, always short for blocked stock.
    * Without `forDoc` the serials found in the count; with `forDoc` the list for the count document of the day
    * (SAP's serials of the day minus the ones missing at approval).
    */
@@ -1827,7 +1828,8 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
       short.sort()
     }
     const rule = state.team === 'TCD' ? (await repo.getSerialRules(state.team).catch(() => ({})))[code] : null
-    if (!rule?.[type] || !short.length) return { serials: short, long: false, total: short.length, withoutLong: [], lookedUp: 0 }
+    // Blocked stock always takes the short serials, whatever a stored rule says (serialFormat).
+    if (serialFormat({ stockType: type, rule }) !== 'long' || !short.length) return { serials: short, long: false, total: short.length, withoutLong: [], lookedUp: 0 }
     const cache = await repo.getLongSerials(state.team).catch(() => ({}))
     const longOf = new Map(short.filter(serial => cache[serial]?.long).map(serial => [serial, cache[serial].long]))
     const missing = short.filter(serial => !longOf.has(serial))

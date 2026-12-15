@@ -12,7 +12,7 @@ import { SapActionButton } from '@/components/warehouse/SapActionButton'
 import { errorMessage } from '@/lib/warehouse/errors'
 import { formatDateTime, formatMoney, formatNumber, kindLabel, stockLabel } from '@/lib/warehouse/format'
 import { cn } from '@/lib/utils'
-import type { Kind, ResultRow, SerialListItem, StockType } from '@/types/warehouse'
+import type { Kind, ResultRow, SerialListItem, SerialRuleFlags, StockType } from '@/types/warehouse'
 import type { PanelProps } from './CountView'
 import { FoundElsewhereNote } from './FoundElsewhere'
 import { t } from '@/lib/warehouse/text'
@@ -109,7 +109,7 @@ export function OverviewPanel({ id, open, state }: PanelProps) {
                       {row.misplaced && <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-300">{t('Flyt', 'Move')} → {row.suggestions[0] || '?'}</Badge>}
                       {row.frozenAt !== undefined && <FrozenBadge row={row} posted={state.approvals[row.material]?.status === 'posted'} />}
                       {row.sapMismatch && <SapMismatchBadge sapQty={row.sapQty} sapSerials={row.sapSerials} sloc={row.sloc} />}
-                      {row.serialManaged && row.countedSerials > 0 && <CopySerialsButton id={id} row={row} long={Boolean(open.serialRules?.[row.material]?.[row.stockType])} />}
+                      {row.serialManaged && row.countedSerials > 0 && <CopySerialsButton id={id} row={row} rule={open.serialRules?.[row.material]} />}
                     </td>
                   </tr>
                 ))}
@@ -126,8 +126,13 @@ export function OverviewPanel({ id, open, state }: PanelProps) {
   )
 }
 
-/** `forDoc`: the serial list for the count document of the day (SAP today minus the ones missing at approval) instead of the found ones. */
-export function CopySerialsButton({ id, row, long, forDoc = false }: { id: string; row: Pick<ResultRow, 'material' | 'sloc' | 'stockType'>; long: boolean; forDoc?: boolean }) {
+/**
+ * `forDoc`: the serial list for the count document of the day (SAP today minus the ones missing at approval) instead of
+ * the found ones. Long serials only for unrestricted stock where the material's rule says so; blocked stock always takes
+ * the short ones, whatever the rule says (as copySerials does).
+ */
+export function CopySerialsButton({ id, row, rule, forDoc = false }: { id: string; row: Pick<ResultRow, 'material' | 'sloc' | 'stockType'>; rule?: SerialRuleFlags; forDoc?: boolean }) {
+  const long = row.stockType !== 'blocked' && rule?.unrestricted === true
   const [copying, setCopying] = useState(false)
   const label = t(`Kopiér ${long ? 'lange ' : ''}serienumre for ${row.material} ${row.sloc}${row.stockType === 'blocked' ? ' blocked' : ''}`, `Copy ${long ? 'long ' : ''}serial numbers for ${row.material} ${row.sloc}${row.stockType === 'blocked' ? ' blocked' : ''}`)
   const copy = async () => {

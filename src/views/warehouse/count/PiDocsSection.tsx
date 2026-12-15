@@ -1,4 +1,4 @@
-import { CheckCircle, FilePlus, ListChecks, Printer, Question, Trash, Warning } from '@phosphor-icons/react'
+import { CheckCircle, FilePlus, ListChecks, MagnifyingGlass, Printer, Question, Trash, Warning } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { SapActionButton } from '@/components/warehouse/SapActionButton'
@@ -39,6 +39,8 @@ interface PiDocsSectionProps {
   onPost: (docs: PiDoc[]) => void
   onDelete: (doc: PiDoc) => void
   onResolve: (doc: PiDoc) => void
+  /** "Tjek i SAP" for a document with an SAP number (everyone in the count). */
+  onStatus?: (doc: PiDoc) => void
   qtyOf: (doc: PiDoc, material: string) => number | null
 }
 
@@ -54,12 +56,29 @@ const busyTexts = (): Record<string, string> => ({
 
 const amount = (doc: PiDoc) => (doc.differences || []).reduce((sum, item) => sum + item.amount * Math.sign(item.diff || 0), 0)
 
+/** What "Læg antal på" opens in SAP for `doc`, as piDocService decides it. Without that answer, the general text. */
+function countBusyText(doc: PiDoc, general: string) {
+  if (!doc.countIn) return general
+  if (doc.countIn.transaction === 'ZMS_COUNT_SERIAL') return t('SAP-vinduet åbner ZMS_COUNT_SERIAL (tryk Update Count, når Check er uden fejl) og ved et nultal MI04 (tryk Gem). Luk vinduet for at fortryde.', 'The SAP window opens ZMS_COUNT_SERIAL (press Update Count when Check has no errors) and, for a zero count, MI04 (press Save). Close the window to cancel.')
+  return doc.countIn.serials
+    ? t('SAP-vinduet åbner MI04 med antal og serienumre udfyldt. Tjek det, og tryk Gem. Luk vinduet for at fortryde.', 'The SAP window opens MI04 with the quantity and serial numbers filled in. Check it and press Save. Close the window to cancel.')
+    : t('SAP-vinduet åbner MI04 med antallet udfyldt. Tjek det, og tryk Gem. Luk vinduet for at fortryde.', 'The SAP window opens MI04 with the quantity filled in. Check it and press Save. Close the window to cancel.')
+}
+
+/** Serial numbers entered on the document; null when none of its materials took serial numbers. */
+function enteredSerials(doc: PiDoc) {
+  const counts = Object.values(doc.entered || {}).flatMap(item => (typeof item.serials === 'number' ? [item.serials] : []))
+  return counts.length ? counts.reduce((sum, count) => sum + count, 0) : null
+}
+
+const serialsText = (count: number) => (count === 1 ? t(' · 1 serienummer lagt på', ' · 1 serial number entered') : t(` · ${formatNumber(count)} serienumre lagt på`, ` · ${formatNumber(count)} serial numbers entered`))
+
 /** The SAP documents of the count and the step each one waits for. */
-export function PiDocsSection({ list, selected, busy, figuresAt, onCreate, onPrint, onCount, onPost, onDelete, onResolve, qtyOf }: PiDocsSectionProps) {
+export function PiDocsSection({ list, selected, busy, figuresAt, onCreate, onPrint, onCount, onPost, onDelete, onResolve, onStatus, qtyOf }: PiDocsSectionProps) {
   const figuresToday = figuresAt !== null && new Date(figuresAt).toDateString() === new Date().toDateString()
   const busyDoc = list.docs.find(doc => doc.id === busy || `delete:${doc.id}` === busy)
   const BUSY_TEXT = busyTexts()
-  const busyText = busy === 'create' ? BUSY_TEXT.create : busy === 'post' ? BUSY_TEXT.post : busy?.startsWith('delete:') ? BUSY_TEXT.delete : busyDoc?.next ? BUSY_TEXT[busyDoc.next] : null
+  const busyText = busy === 'create' ? BUSY_TEXT.create : busy === 'post' ? BUSY_TEXT.post : busy?.startsWith('delete:') ? BUSY_TEXT.delete : busyDoc?.next === 'count' ? countBusyText(busyDoc, BUSY_TEXT.count) : busyDoc?.next ? BUSY_TEXT[busyDoc.next] : null
   const postable = list.docs.filter(doc => doc.next === 'post' && doc.canNext)
   return (
     <section className="space-y-3 rounded-lg border p-4" aria-label={t('SAP-dokumenter', 'SAP documents')}>
@@ -108,6 +127,7 @@ export function PiDocsSection({ list, selected, busy, figuresAt, onCreate, onPri
                 {t(`Oprettet af ${doc.createdBy.name} ${formatDateTime(doc.createdBy.at)}`, `Created by ${doc.createdBy.name} ${formatDateTime(doc.createdBy.at)}`)}
                 {doc.printedBy && t(` · printet af ${doc.printedBy.name}`, ` · printed by ${doc.printedBy.name}`)}
                 {doc.countedBy && t(` · antal lagt på af ${doc.countedBy.name}`, ` · quantity entered by ${doc.countedBy.name}`)}
+                {doc.countedBy && enteredSerials(doc) !== null && serialsText(enteredSerials(doc)!)}
                 {doc.postedBy && t(` · bogført af ${doc.postedBy.name}${doc.materialDoc ? ` (mat.dok. ${doc.materialDoc})` : ''} · difference ${formatNumber(amount(doc))} DKK`, ` · posted by ${doc.postedBy.name}${doc.materialDoc ? ` (mat. doc. ${doc.materialDoc})` : ''} · difference ${formatNumber(amount(doc))} DKK`)}
               </span>
               {doc.next === 'print' && doc.canNext
@@ -125,6 +145,7 @@ export function PiDocsSection({ list, selected, busy, figuresAt, onCreate, onPri
                     ? <SapActionButton size="sm" variant="outline" disabled={busy !== null} onAction={() => onPost([doc])}><CheckCircle size={16} /> {t('Bogfør', 'Post')}</SapActionButton>
                     : doc.next && <span className="text-xs text-muted-foreground">{waitingFor()[doc.next]}</span>}
               {doc.canDelete && <SapActionButton size="sm" variant="ghost" className="text-destructive" disabled={busy !== null} loading={busy === `delete:${doc.id}`} onAction={() => onDelete(doc)}><Trash size={16} /> {t('Slet i SAP', 'Delete in SAP')}</SapActionButton>}
+              {onStatus && doc.docNo && <SapActionButton size="sm" variant="ghost" disabled={busy !== null} loading={busy === `status:${doc.id}`} onAction={() => onStatus(doc)}><MagnifyingGlass size={16} /> {t('Tjek i SAP', 'Check in SAP')}</SapActionButton>}
               {doc.status === 'unknown' && (
                 <span className="flex basis-full flex-wrap items-center gap-2">
                   <span role="alert" className="flex items-center gap-1 text-xs font-medium text-red-700 dark:text-red-300">
@@ -144,6 +165,14 @@ export function PiDocsSection({ list, selected, busy, figuresAt, onCreate, onPri
                 return (
                   <span key={`${index}-${item.step}`} className="basis-full text-xs text-muted-foreground">
                     {t(`Afklaret${who}${when}: ${stepText()[item.step]} ${outcomeText(item)}. ${item.reason}`, `Resolved${who}${when}: ${stepText()[item.step]} ${outcomeText(item)}. ${item.reason}`)}
+                  </span>
+                )
+              })}
+              {doc.sapChecks?.map((item, index) => {
+                const label = statusMap()[item.outcome]?.label ?? item.outcome
+                return (
+                  <span key={`check-${index}`} className="basis-full text-xs text-muted-foreground">
+                    {t(`Rettet til SAP af ${item.resolvedBy.name} ${formatDateTime(item.resolvedBy.at)}: ${label}. ${item.reason}`, `Corrected to SAP by ${item.resolvedBy.name} ${formatDateTime(item.resolvedBy.at)}: ${label}. ${item.reason}`)}
                   </span>
                 )
               })}

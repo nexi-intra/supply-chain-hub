@@ -160,6 +160,8 @@ contextBridge.exposeInMainWorld('electronWarehouse', {
     remove: request => warehouse('pidocs:delete', request),
     resolve: request => warehouse('pidocs:resolve', request),
     check: request => warehouse('pidocs:check', request),
+    status: request => warehouse('pidocs:status', request),
+    applySapStatus: request => warehouse('pidocs:apply-sap-status', request),
   },
   sapCheck: {
     overview: () => warehouse('sap-check:overview'),
