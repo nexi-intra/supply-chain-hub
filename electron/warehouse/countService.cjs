@@ -318,7 +318,10 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
   }
 
   // ---------- New count: SAP fetch + preview, then create ----------
-  /** A new count is unblocked or blocked stock, and terminals or accessories; accessories, and TCD's blocked stock, belong in D000 only. */
+  /**
+   * A new count is unblocked or blocked stock, and terminals or accessories. TCD keeps its accessories and blocked stock
+   * in D000 only; TRR counts both on its own storage locations.
+   */
   function newCountScope(team, scope) {
     const stockTypes = scope?.stockTypes ?? ['unrestricted']
     if (!Array.isArray(stockTypes) || stockTypes.length !== 1) throw codeError('SCOPE_INVALID', 'Vælg unblocked eller blocked')
@@ -327,13 +330,16 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
     const normalized = normalizeScope(team, { ...scope, stockTypes })
     const onlyD000 = normalized.type === 'slocs' && normalized.slocs.join(',') === 'D000'
     if (stockTypes[0] === 'blocked' && team === 'TCD' && !onlyD000) throw codeError('SCOPE_INVALID', 'Blocked lager tælles kun i D000')
-    if (kinds && sameList(kinds, ACCESSORY_KINDS) && !onlyD000) throw codeError('SCOPE_INVALID', 'Tilbehør tælles kun i D000')
+    if (kinds && sameList(kinds, ACCESSORY_KINDS) && team === 'TCD' && !onlyD000) throw codeError('SCOPE_INVALID', 'Tilbehør tælles kun i D000')
     return normalized
   }
 
-  /** Accessories belong in D000; any elsewhere in the team's storage locations is an error to show before counting. */
+  /**
+   * TCD keeps its accessories in D000; any elsewhere in TCD's storage locations is an error to show before counting.
+   * Other teams have no such place: their storage rules mark accessories that do not belong (misplaced).
+   */
   function accessoriesOutsideD000(team, snapshot) {
-    if (!sameList(scopeKinds(snapshot.scope), ACCESSORY_KINDS)) return []
+    if (team !== 'TCD' || !sameList(scopeKinds(snapshot.scope), ACCESSORY_KINDS)) return []
     const bySloc = new Map()
     for (const line of snapshot.stock) {
       const entry = snapshot.materials[line.m]

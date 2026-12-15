@@ -36,7 +36,7 @@
 
 **Snitflader:** ingen nye. `preview` og `createCount` har samme form som i dag.
 
-- [ ] **Trin 1: Skriv den fejlende test** `TRR counts accessories on D001, D002 and D003 next to its terminal count`. Opsæt TRR's status som i blocked-testen (`ctx.storeFor('TRR').set('statusser', …)`), og læg ind i SAP-data:
+- [x] **Trin 1: Skriv den fejlende test** `TRR counts accessories on D001, D002 and D003 next to its terminal count`. Opsæt TRR's status som i blocked-testen (`ctx.storeFor('TRR').set('statusser', …)`), og læg ind i SAP-data:
   - `stock('R179-0001-0-R', 'D003', 1, 0, 100)`, `stock('R162-0717', 'D001', 2, 0, 10)`, `stock('INT4300-4921-0-R', 'D003', 1)`;
   - `serial('P1', 'R179-0001-0-R', 'D003')`, `serial('T1', 'INT4300-4921-0-R', 'D003')`.
 
@@ -46,10 +46,10 @@
   - `scan(TRINE, meta.id, { serial: 'P1', place: 'A1.1' })` giver `outcome === 'found'`;
   - en terminaloptælling `scope(['D003'], ['new', 'used'])` kan oprettes bagefter, og `statusOverview(TRINE)` giver `active.taken` som `['D003 terminaler:new+used', 'D003 tilbehør:accessory']` (navn:kinds, sorteret);
   - `preview(TRINE, { scope: scope(['D001', 'D002'], ['accessory'], ['blocked']) })` giver et `token`.
-- [ ] **Trin 2: Kør testen og se den fejle.** `node --test --test-name-pattern="TRR counts accessories" electron\warehouse\countService.test.cjs`. Forventet: `SCOPE_INVALID` med "Tilbehør tælles kun i D000".
-- [ ] **Trin 3: Kode.** I `newCountScope` gælder kontrollen af tilbehør kun `team === 'TCD'`, som kontrollen af blocked lige over. `accessoriesOutsideD000(team, snapshot)` returnerer `[]` for andre teams end TCD. Ret JSDoc-kommentarerne over begge, så de siger, at D000 er TCD's lokation for tilbehør.
-- [ ] **Trin 4: Kør hele filen og se den grøn.** `node --test electron\warehouse\countService.test.cjs`. TCD-testen af tilbehør og blocked skal stadig bestå.
-- [ ] **Trin 5: Commit** "Let TRR count accessories on its own storage locations" (med Co-authored-by).
+- [x] **Trin 2: Kør testen og se den fejle.** `node --test --test-name-pattern="TRR counts accessories" electron\warehouse\countService.test.cjs`. Forventet: `SCOPE_INVALID` med "Tilbehør tælles kun i D000".
+- [x] **Trin 3: Kode.** I `newCountScope` gælder kontrollen af tilbehør kun `team === 'TCD'`, som kontrollen af blocked lige over. `accessoriesOutsideD000(team, snapshot)` returnerer `[]` for andre teams end TCD. Ret JSDoc-kommentarerne over begge, så de siger, at D000 er TCD's lokation for tilbehør.
+- [x] **Trin 4: Kør hele filen og se den grøn.** `node --test electron\warehouse\countService.test.cjs`. TCD-testen af tilbehør og blocked skal stadig bestå.
+- [x] **Trin 5: Commit** "Let TRR count accessories on its own storage locations" (med Co-authored-by).
 
 ## Fase 2: Skærmen "Ny optælling" og Hubert
 
