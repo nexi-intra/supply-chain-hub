@@ -89,11 +89,11 @@ Oprettet: 2026-12-03. Ingen build til udgivelse, release eller push uden godkend
 - [ ] Afprøv i hånden: Fortryd bogført, Tilbage og Ret antal (dialogerne fra 1.7.0), Finland-ændringen ved Comment (Klaus), en Word-guide med billeder vist med original formatering og upload af et billede (1.7.1).
 - [ ] En manager trykker Bogfør på 100001099 (MI20), hvis det ikke er gjort.
 - [ ] TRR-tilføjelserne fra 1.6.9: afprøvning med QS4. Se Step 5 i `plans/optaelling-trr-tilfoejelser-plan.md`.
-- [ ] `verify-packaged-release` er ikke kørt for 1.7.0 og 1.7.1, fordi Supply Chain Hub kørte på PC'en. Kør den for 1.7.2 med Hub'en lukket.
+- [x] `verify-packaged-release` er ikke kørt for 1.7.0 og 1.7.1, fordi Supply Chain Hub kørte på PC'en. Kørt for 1.7.2 med Hub'en lukket (15.12.2026): login åbner i den pakkede 1.7.2 (40.590 ASAR-filer), og Word til PDF virker.
 
 ## Fase 4 - senere, kun efter godkendelse
 
-- [ ] Releasebuild 1.7.2 (`npm.cmd run electron:build`). Commit før et build, og tjek `git status` bagefter (electron-builder overskrev `package.json` under 1.7.0-buildet).
+- [x] Releasebuild 1.7.2 (15.12.2026, godkendt af Jacob): `develop/1.7.2` ved `89e3516`, `npm.cmd run electron:build`, `release/Supply Chain Hub-1.7.2-win.zip` (242.864.107 bytes, SHA-256 `5583E2BEDD7A8C90E6DE6C23376C5F15D83C890690854AA9C9EB3E55A216D802`). Tests før build: tsc 0 fejl, node 2659 bestået (den kendte assistantWorker-timeout består alene), vitest 2020 bestået. app.asar kontrolleret for version 1.7.2 og rettelserne, `pidoc-status.vbs` og `pidoc-count.vbs` udpakket og ens med kilden, app.asar i zip'en er den samme som i win-unpacked. `git status` var rent efter buildet.
 - [ ] Push `develop/1.7.2` og `release/1.7.2`, PR mod `main`, grønt CodeQL-tjek.
 - [ ] GitHub-release og tag `v1.7.2`. Brug den fulde commit-id til `github-ops.cjs release`.
 - [ ] Flet PR'en med `node scripts/github-ops.cjs merge-pr <nr> <head-sha>`.
