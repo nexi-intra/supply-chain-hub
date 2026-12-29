@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.7.4',
+    items: [
+      'Optælling: SAP-vinduerne åbner nu i fuld størrelse, når du skal trykke noget i SAP (opret, print, læg antal på, bogfør og slet), og når du bruger "Vis i SAP"',
+      'Optælling: står samme materiale på flere storage locations, kan hver lokation nu få sit eget SAP-dokument, også efter det første er bogført. Før stod alle lokationerne som bogført',
+      'Optælling: "Tjek i SAP" viser nu også SAP\'s antal for materialer uden serienumre',
+    ],
+  },
+  {
     version: '1.7.3',
     items: [
       'Optælling: TRR kan nu oprette en optælling af tilbehør i D001, D002 og D003. TCD tæller stadig tilbehør i D000',
