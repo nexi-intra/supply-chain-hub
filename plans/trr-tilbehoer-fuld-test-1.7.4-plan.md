@@ -38,16 +38,22 @@ Oprettet: 2026-12-29. 1.7.3 blev udgivet, uden at SAP-delen for TRR's tilbehør 
 
 ## Fase 4: 1.7.4
 
-- [ ] Fejl fra fase 1 til 3 er rettet med tests, der fejlede først, og de berørte trin er kørt igen i QS4.
+- [x] Fejl fra fase 1 til 3 er rettet med tests, der fejlede først, og de berørte trin er kørt igen i QS4.
 - [ ] Pakke-advarsler: spørg Jacob, om `mammoth` og de andre skal med i 1.7.4.
 - [ ] "(uventet for TRR)" på nye terminaler: spørg Jacob, om mærket skal følge lagerreglerne.
-- [ ] Hele testsuiten, uafhængig kodegennemgang, "Hvad er nyt" for 1.7.4.
+- [x] Hele testsuiten, uafhængig kodegennemgang, "Hvad er nyt" for 1.7.4. Node 2672 og vitest 2027 bestået, tsc uden fejl. Gennemgangen fandt fire vigtige ting, som er rettet med tests, der fejlede først:
+  - Advarslen om materialer, der mangler i dagens SAP-tal, gælder nu pr. lokation og også for serienumre. Ellers kunne et lager blive bogført som tab, uden at nogen blev spurgt.
+  - Er materialet bogført på en anden lokation, spørger appen, om differencen allerede er bogført direkte i SAP, før den opretter dokumentet. Det gælder kun linjer med difference og uden serienumre.
+  - Oversigt, Godkendelse, Fremdrift, rapporter og arkiv viser bogført pr. lokation.
+  - "Tjek i SAP" siger ikke længere "enige", hvis serienumrene på et blocked dokument ikke kunne læses.
+- [ ] Flere materialer på ét dokument med den minimerede prøvekørsel i MI31 (kræver, at PC'en er låst op, fordi listen går gennem udklipsholderen).
 - [ ] Build og opstartstest med Hub'en lukket.
 - [ ] Listen "Ikke testet" er tom, eller Jacob har sagt ja til hvert punkt.
 - [ ] Udgivelse på GitHub, kun når Jacob siger til. Jacob lægger zip'en på M:.
 
 ## Ikke testet
 
+- Flere materialer på ét dokument, efter at prøvekørslen i MI31 blev gjort minimeret. Før den ændring virkede det (105000936 og 105000943). Skal testes, før 1.7.4 bygges.
 - Tilbehør uden serienumre hos TRR. QS4 har det ikke i D001, D002 eller D003, og testbrugeren må ikke bruge MB1B til at flytte det. TRR havde heller intet i PS4 den 15.12.2026. SAP-trinnet (antal i MI04) er testet med to materialer hos TCD i D000 og er samme kode.
 - Intet er kørt i PS4, fordi testen skulle holdes lukket.
 
@@ -73,5 +79,9 @@ Fejl, som testen fandt, og som er rettet i 1.7.4:
 
 1. Samme materiale på flere lokationer: når det første SAP-dokument var bogført, stod materialet som bogført på alle lokationer, og de andre kunne ikke få et dokument. Fejlen er ældre end 1.7.3 og gælder også TCD og terminaler. Rettet og bekræftet i QS4 med 105000940.
 2. "Tjek i SAP" kunne ikke læse antallet på dokumenter uden serienumre (siden 1.7.2). Rettet og bekræftet i QS4 med 105000944.
+
+3. Prøvekørslen i MI31 kom frem i et stort vindue, før det var brugerens tur, og F8 dér laver en batch-session i stedet for dokumentet. Den kører nu minimeret. Bekræftet i QS4 med 105000953. Testens egen fejl efterlod én uafviklet batch-session, MB_MI01, i QS4 (SM35).
+
+Hele skærmtesten er kørt igen med alle rettelser (105000954 til 105000957).
 
 Ønske fra Jacob: SAP-vinduerne, hvor brugeren skal trykke noget, åbner i fuld størrelse. Målt i QS4 til 1936 x 1168 ved alle seks trin og ved "Vis i SAP". Før var de 960 brede.
