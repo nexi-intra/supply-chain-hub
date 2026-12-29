@@ -348,6 +348,19 @@ WScript.Echo "[" & OpenMi05(3) & "]" & s.opened
   ])
 })
 
+test('every script that gives the user an SAP window opens it in full size first', () => {
+  const handsOver = scripts.filter(file => fs.readFileSync(file, 'utf8').includes('""stage"":""waiting""'))
+  assert.deepEqual(handsOver.map(file => path.basename(file)).sort(), ['pidoc-count.vbs', 'pidoc-create.vbs', 'pidoc-delete.vbs', 'pidoc-post.vbs', 'pidoc-print.vbs', 'pidoc-serials.vbs'])
+  // "Vis i SAP" leaves its window open for the user without waiting.
+  for (const file of [...handsOver, path.join(__dirname, 'sap', 'sap-show.vbs')]) {
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/)
+    const waiting = lines.findIndex(line => line.includes('""stage"":""waiting""'))
+    const given = waiting === -1 ? lines.findLastIndex(line => line.trim() === 'Finish True, ""') : waiting
+    const sizes = lines.slice(0, given).filter(line => /^s\.findById\("wnd\[0\]"\)\.(Maximize|Restore|Iconify)$/.test(line.trim()))
+    assert.match(sizes.at(-1) || 'no window size set', /\.Maximize$/, path.basename(file))
+  }
+})
+
 test('zms-cons-info.vbs is there and is a read script', () => {
   assert.equal(SCRIPTS['zms-cons-info'], 'zms-cons-info.vbs')
   assert.ok(!Object.hasOwn(WRITE_SCRIPTS, 'zms-cons-info'))

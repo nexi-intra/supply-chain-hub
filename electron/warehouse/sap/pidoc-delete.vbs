@@ -248,6 +248,8 @@ Err.Clear
 
 ' Hand over: the user presses the waste bin and confirms. Every screen change is logged.
 s.findById("wnd[0]").Restore
+s.findById("wnd[0]").Maximize
+WaitIdle
 s.findById("wnd[0]").SetFocus
 last = s.Info.Program & "/" & s.Info.ScreenNumber & "/" & s.Children.Count
 screens = last

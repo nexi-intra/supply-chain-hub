@@ -223,6 +223,8 @@ If s.findById("wnd[1]/usr/chkITCPP-TDIMMED").Selected <> printNow Then Finish Fa
 
 ' Hand over to the user: Print (Ctrl+P) or Cancel.
 s.findById("wnd[0]").Restore
+s.findById("wnd[0]").Maximize
+WaitIdle
 s.findById("wnd[1]").SetFocus
 Err.Clear
 WScript.StdOut.WriteLine "{""stage"":""waiting""}"

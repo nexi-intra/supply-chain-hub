@@ -289,6 +289,8 @@ If ticked = 0 Then Finish False, "select-all-failed"
 
 ' Hand over: "Post Difference", then Save once per document. Every screen change is logged.
 s.findById("wnd[0]").Restore
+s.findById("wnd[0]").Maximize
+WaitIdle
 s.findById("wnd[0]").SetFocus
 Err.Clear
 last = s.Info.Program & "/" & s.Info.ScreenNumber & "/" & s.Children.Count

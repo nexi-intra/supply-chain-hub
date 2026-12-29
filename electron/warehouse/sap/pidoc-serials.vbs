@@ -304,6 +304,8 @@ grid.FirstVisibleRow = 0
 
 ' Hand over to the user: "Update Count" (or "Update Count + Create new" when SAP proposes new serial numbers).
 s.findById("wnd[0]").Restore
+s.findById("wnd[0]").Maximize
+WaitIdle
 s.findById("wnd[0]").SetFocus
 Err.Clear
 WScript.StdOut.WriteLine "{""stage"":""waiting""}"

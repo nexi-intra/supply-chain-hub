@@ -453,6 +453,8 @@ If Not s.findById("wnd[0]/usr/radCALL_FB").Selected Then Finish False, "field-no
 
 ' Hand over to the user: the session stays open and visible until F8 is pressed or the window is closed.
 s.findById("wnd[0]").Restore
+s.findById("wnd[0]").Maximize
+WaitIdle
 s.findById("wnd[0]").SetFocus
 s.findById("wnd[0]/sbar").Text = ""
 Err.Clear
