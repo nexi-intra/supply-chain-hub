@@ -1024,6 +1024,25 @@ test('TRR counts accessories on D001, D002 and D003 next to its terminal count',
   assert.ok((await trine.preview(TRINE, { scope: scope(['D001', 'D002'], ['accessory'], ['blocked']) })).token, 'blocked accessories on several storage locations')
 })
 
+test('a posted SAP document for one storage location leaves the same material on another one ready for its own document', async () => {
+  const ctx = setup()
+  const TINA = { ...MONA, email: 'tina@example.test', fullName: 'Tina', team: 'TRR' }
+  ctx.storeFor('TRR').set('statusser', { st0trr01: { id: 'st0trr01', team: 'TRR', name: 'Status Q4 2026', year: 2026, quarter: 4, state: 'open', startedBy: { email: 'tina@example.test', name: 'Tina' }, startedAt: 1, history: [], reports: [] } })
+  // As in QS4 on 29.12.2026: the printer is blocked in both D002 and D003, counted in one count.
+  ctx.sap.mb52.push(stock('R179-0001-0-R', 'D002', 0, 1), stock('R179-0001-0-R', 'D003', 0, 1))
+  ctx.sap.serials.push(serial('P2', 'R179-0001-0-R', 'D002', 'blocked'), serial('P3', 'R179-0001-0-R', 'D003', 'blocked'))
+  const tina = ctx.service('pc7')
+  const { token } = await tina.preview(TINA, { scope: { type: 'slocs', slocs: ['D002', 'D003'], stockTypes: ['blocked'], kinds: ['accessory'] } })
+  const { id } = await tina.createCount(TINA, { token, name: 'Printere' })
+  for (const code of ['P2', 'P3']) await tina.scan(TINA, id, { serial: code, place: 'A1.1' })
+  await tina.setApproval(TINA, id, { material: 'R179-0001-0-R', status: 'approved' })
+  await ctx.repo.changePiDocs('TRR', id, () => ({ all: { D3: { id: 'D3', docNo: '105000939', year: '2026', status: 'posted', sloc: 'D003', stockType: 'blocked', lines: [{ material: 'R179-0001-0-R' }] } } }))
+  await tina.markPosted(TINA, id, ['R179-0001-0-R'])
+  const rows = (await tina.countDoc(TINA, id)).rows.map(row => [row.sloc, row.status, row.approved])
+  assert.deepEqual(rows.sort(), [['D002', 'approved', true], ['D003', 'posted', true]])
+  assert.equal((await tina.getState(TINA, id)).approvals['R179-0001-0-R'].status, 'posted', 'what is stored on M: is unchanged, as older versions read it')
+})
+
 test('a new count is terminals or accessories; accessories only in D000, and accessories elsewhere show as an error', async () => {
   const ctx = setup()
   ctx.sap.mb52.push(stock('R162-0717', 'D004', 5, 0, 25))

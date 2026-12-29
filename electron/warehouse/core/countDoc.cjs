@@ -86,18 +86,30 @@ function linesAtApproval({ approvals = {}, events = [], serialManaged }) {
 }
 
 /**
+ * Approvals are per material, but SAP posts per storage location and stock type: the material is marked "Bogført i SAP"
+ * with its first posted document. A line no posted document holds is still only approved, so it gets its own document.
+ * A mark without any posted document of the material (set by hand in older versions) counts for every line.
+ */
+function lineStatus(status, row, piDocs) {
+  if (status !== 'posted') return status
+  const posted = piDocs.filter(doc => doc.status === 'posted' && (doc.lines || []).some(line => line.material === row.material))
+  return posted.length && !posted.some(doc => doc.sloc === row.sloc && doc.stockType === row.stockType) ? 'approved' : 'posted'
+}
+
+/**
  * `rows` are the result rows with the approved numbers frozen (applyApprovals). `doc` is the stock of the day or null.
+ * `piDocs` are the count's SAP documents (lineStatus).
  * `missingOf(row)` gives the serials missing at approval of an approved serial-managed row. `withLinesAtApproval(row)`
  * is true when that approval also held quantity lines (linesAtApproval): such a row gets no quantity and no list.
  * `foundElsewhere` (serial -> where another count of the status registered it, countState.foundElsewhere) marks the
  * serials missing at approval that were found there: the document would write them off (`row.foundElsewhere`).
  */
-function buildCountDoc({ rows, approvals = {}, doc = null, missingOf = () => [], withLinesAtApproval = () => false, foundElsewhere = new Map() }) {
+function buildCountDoc({ rows, approvals = {}, doc = null, piDocs = [], missingOf = () => [], withLinesAtApproval = () => false, foundElsewhere = new Map() }) {
   const today = doc ? new Map(doc.lines.map(line => [keyOf(line.material, line.sloc, line.stockType), line])) : null
   const withSerials = doc?.withSerials === true
   const missing = new Set()
   const result = rows.map(row => {
-    const status = approvals[row.material]?.status || 'open'
+    const status = lineStatus(approvals[row.material]?.status || 'open', row, piDocs)
     const approved = status === 'approved' || status === 'posted'
     if (!approved) missing.add(row.material)
     const line = today ? today.get(keyOf(row.material, row.sloc, row.stockType)) : null

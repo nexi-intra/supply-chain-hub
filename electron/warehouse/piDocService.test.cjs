@@ -112,6 +112,23 @@ test('each document says what "Læg antal på" opens in SAP: blocked serials in 
   assert.deepEqual(await countIn('PS4'), { B: { transaction: 'MI04', serials: true }, U: { transaction: 'ZMS_COUNT_SERIAL', serials: true }, Q: { transaction: 'MI04', serials: false } })
 })
 
+test('a material on several storage locations gets a document for each, also after the first one is posted', async () => {
+  const stored = {
+    D3: { id: 'D3', docNo: '105000939', year: '2026', status: 'posted', sloc: 'D003', stockType: 'blocked', lines: [{ material: 'R179' }] },
+  }
+  // countDoc: the material is marked "Bogført i SAP", but only the line of the posted document is posted.
+  const rows = [row('R179', 'accessory', { sloc: 'D002', stockType: 'blocked' }), row('R179', 'accessory', { sloc: 'D003', stockType: 'blocked', status: 'posted' })]
+  const marked = []
+  const counts = { countDoc: async () => ({ rows }), markPosted: async (user, id, materials) => { marked.push(materials); return { posted: [], skipped: [], already: materials } } }
+  const repo = { getPiDocs: async () => structuredClone(stored), changePiDocs: async (team, id, change) => { const { all, result } = change(structuredClone(stored)); if (all) { for (const key of Object.keys(stored)) delete stored[key]; Object.assign(stored, all) } return result } }
+  const writer = { createDocument: async request => ({ docs: [{ docNo: '105000940', materials: request.materials }], missing: [] }) }
+  const service = createPiDocService({ counts, repo, roles: { roleOf: async () => 'manager' }, writer, system: 'QS4' })
+  await service.list(MONA, 'c1')
+  assert.deepEqual(marked, [], 'D003 is marked already, and nothing has posted D002: no write')
+  assert.deepEqual((await service.create(MONA, 'c1', { materials: ['R179'], sloc: 'D002', stockType: 'blocked' })).created, ['105000940'])
+  await assert.rejects(service.create(MONA, 'c1', { materials: ['R179'], sloc: 'D003', stockType: 'blocked' }), { code: 'PIDOC_NOT_APPROVED' }, 'never a second document for what is posted')
+})
+
 test('a stale reservation (crashed app) does not block the material forever', async () => {
   const { service, stored, tick } = setup({ createResult: { docs: [{ docNo: '105000903', materials: ['R1'] }], missing: [] } })
   await service.create(MONA, 'c1', { materials: ['R1'], sloc: 'D000', stockType: 'unrestricted' }).catch(() => {})

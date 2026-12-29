@@ -214,8 +214,10 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
    */
   async function markMissedPostings(user, id, rows, docs, role) {
     if (role !== 'manager') return
-    const approved = new Set(rows.filter(row => row.status === 'approved').map(row => row.material))
-    const materials = [...new Set(docs.filter(doc => doc.status === 'posted').flatMap(doc => (doc.lines || []).map(line => line.material)).filter(material => approved.has(material)))]
+    // Per line: the same material on another storage location is still approved after this one is posted (lineStatus).
+    const keyOf = (material, sloc, stockType) => `${material}|${sloc}|${stockType}`
+    const approved = new Set(rows.filter(row => row.status === 'approved').map(row => keyOf(row.material, row.sloc, row.stockType)))
+    const materials = [...new Set(docs.filter(doc => doc.status === 'posted').flatMap(doc => (doc.lines || []).filter(line => approved.has(keyOf(line.material, doc.sloc, doc.stockType))).map(line => line.material)))]
     if (!materials.length) return
     await counts.markPosted(user, id, materials).catch(error => console.error('CountPoint: could not mark as posted', materials.join(', '), error?.code || error?.message))
   }

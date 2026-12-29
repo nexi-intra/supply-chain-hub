@@ -30,6 +30,18 @@ test('quantity for the count document = SAP today + the approved difference; not
   assert.deepEqual(buildCountDoc({ rows, approvals, doc: null }).rows[0].sapToday, null, 'nothing fetched yet')
 })
 
+test('a posted SAP document posts only its own storage location and stock type of a material; the rest is still approved', () => {
+  const row = (sloc, stockType) => ({ material: 'R179-0001-0-R', description: '', kind: 'accessory', sloc, stockType, serialManaged: true, countedSerials: 1, sapQty: 1, counted: 1, diff: 0 })
+  const rows = [row('D002', 'blocked'), row('D003', 'blocked'), row('D003', 'unrestricted')]
+  const sapDoc = (status, sloc, material = 'R179-0001-0-R') => ({ status, sloc, stockType: 'blocked', lines: [{ material }] })
+  const statuses = (approval, piDocs) => buildCountDoc({ rows, approvals: { 'R179-0001-0-R': { status: approval } }, piDocs }).rows.map(item => item.status)
+  assert.deepEqual(statuses('posted', [sapDoc('posted', 'D003')]), ['approved', 'posted', 'approved'])
+  assert.deepEqual(statuses('posted', [sapDoc('posted', 'D003'), sapDoc('printed', 'D002')]), ['approved', 'posted', 'approved'], 'a document on its way has posted nothing yet')
+  assert.deepEqual(statuses('posted', []), ['posted', 'posted', 'posted'], 'marked by hand in an older version: no document tells which line')
+  assert.deepEqual(statuses('posted', [sapDoc('deleted', 'D003'), sapDoc('posted', 'D003', 'R1')]), ['posted', 'posted', 'posted'])
+  assert.deepEqual(statuses('approved', [sapDoc('posted', 'D003')]), ['approved', 'approved', 'approved'], 'the mark is still missing (a failed write)')
+})
+
 test('the SAP stock of the day carries the serials of each serial-managed line; a serial without stock still gets a line', () => {
   const stock = (material, sloc, unrestricted, blocked = 0) => ({ material, description: material, plant: 'D301', sloc, unrestricted, blocked, valueUnrestricted: 0, valueBlocked: 0 })
   const serial = (serialNo, material, sloc, stockType = 'unrestricted') => ({ serial: serialNo, material, sloc, plant: 'D301', description: material, userStatus: '', stockType })

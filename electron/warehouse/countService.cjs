@@ -1855,10 +1855,11 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
   // ---------- Count document (read-only preparation; the document itself is created in SAP) ----------
   /** `found`: the serials found in another count of the status, to mark on the rows (countDoc); not needed for the lists. */
   async function docOf(state, found = new Map()) {
-    const [approvals, doc] = await Promise.all([repo.getApprovals(state.team, state.id).catch(() => ({})), repo.getCountDoc(state.team, state.id).catch(() => null)])
+    // SAP documents that cannot be read: the material's mark counts for every line, so nothing can get a second document.
+    const [approvals, doc, piDocs] = await Promise.all([repo.getApprovals(state.team, state.id).catch(() => ({})), repo.getCountDoc(state.team, state.id).catch(() => null), repo.getPiDocs(state.team, state.id).catch(() => ({}))])
     const missingOf = row => missingAtApproval({ approval: approvals[row.material], row, index: state.index, found: state.found })
     const withLines = approvedWithLines(state, approvals)
-    return { doc, result: buildCountDoc({ rows: applyApprovals(state.aggregate, approvals).rows, approvals, doc, missingOf, withLinesAtApproval: row => withLines.has(row.material), foundElsewhere: found }) }
+    return { doc, result: buildCountDoc({ rows: applyApprovals(state.aggregate, approvals).rows, approvals, doc, piDocs: Object.values(piDocs), missingOf, withLinesAtApproval: row => withLines.has(row.material), foundElsewhere: found }) }
   }
 
   async function countDoc(user, id) {
