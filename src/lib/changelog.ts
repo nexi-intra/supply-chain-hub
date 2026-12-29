@@ -13,6 +13,8 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Optælling: SAP-vinduerne åbner nu i fuld størrelse, når du skal trykke noget i SAP (opret, print, læg antal på, bogfør og slet), og når du bruger "Vis i SAP"',
       'Optælling: står samme materiale på flere storage locations, kan hver lokation nu få sit eget SAP-dokument, også efter det første er bogført. Før stod alle lokationerne som bogført. Oversigt, Godkendelse, rapporter og arkiv viser også bogført pr. lokation',
       'Optælling: "Tjek i SAP" viser nu også SAP\'s antal for materialer uden serienumre',
+      'Optælling: forhåndsvisningen skriver kun "(uventet for TRR)" ved nye terminaler, når lagerreglerne ikke tillader dem',
+      'Sikkerhed: en Word-guide, der er lavet for at låse vinduet, kan ikke længere få Hub\'en til at hænge',
     ],
   },
   {

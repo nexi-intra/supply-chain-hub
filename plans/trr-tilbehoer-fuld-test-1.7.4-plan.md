@@ -39,22 +39,22 @@ Oprettet: 2026-12-29. 1.7.3 blev udgivet, uden at SAP-delen for TRR's tilbehør 
 ## Fase 4: 1.7.4
 
 - [x] Fejl fra fase 1 til 3 er rettet med tests, der fejlede først, og de berørte trin er kørt igen i QS4.
-- [ ] Pakke-advarsler: spørg Jacob, om `mammoth` og de andre skal med i 1.7.4.
-- [ ] "(uventet for TRR)" på nye terminaler: spørg Jacob, om mærket skal følge lagerreglerne.
+- [x] Pakke-advarsler (Jacob sagde ja 29.12.2026): `mammoth` 1.12.3, `semver` 7.8.6 og `unzipper` 0.12.5 under exceljs. `npm audit --omit=dev` finder 0 sårbarheder. Den gamle `mammoth` hængte på en ondsindet stilregel, den nye bruger 0,1 ms. Word og Excel giver samme resultat som før. `minimatch` og `http-cache-semantics` bruges kun ved bygning og venter til næste version.
+- [x] "(uventet for TRR)" på nye terminaler følger nu lagerreglerne (Jacob sagde ja 29.12.2026).
 - [x] Hele testsuiten, uafhængig kodegennemgang, "Hvad er nyt" for 1.7.4. Node 2672 og vitest 2027 bestået, tsc uden fejl. Gennemgangen fandt fire vigtige ting, som er rettet med tests, der fejlede først:
   - Advarslen om materialer, der mangler i dagens SAP-tal, gælder nu pr. lokation og også for serienumre. Ellers kunne et lager blive bogført som tab, uden at nogen blev spurgt.
   - Er materialet bogført på en anden lokation, spørger appen, om differencen allerede er bogført direkte i SAP, før den opretter dokumentet. Det gælder kun linjer med difference og uden serienumre.
   - Oversigt, Godkendelse, Fremdrift, rapporter og arkiv viser bogført pr. lokation.
   - "Tjek i SAP" siger ikke længere "enige", hvis serienumrene på et blocked dokument ikke kunne læses.
-- [ ] Flere materialer på ét dokument med den minimerede prøvekørsel i MI31 (kræver, at PC'en er låst op, fordi listen går gennem udklipsholderen).
+- [x] Flere materialer på ét dokument med den minimerede prøvekørsel i MI31: 105000958, 84 og 7 serienumre, bogført.
 - [ ] Build og opstartstest med Hub'en lukket.
 - [ ] Listen "Ikke testet" er tom, eller Jacob har sagt ja til hvert punkt.
 - [ ] Udgivelse på GitHub, kun når Jacob siger til. Jacob lægger zip'en på M:.
 
 ## Ikke testet
 
-- Flere materialer på ét dokument, efter at prøvekørslen i MI31 blev gjort minimeret. Før den ændring virkede det (105000936 og 105000943). Skal testes, før 1.7.4 bygges.
 - Tilbehør uden serienumre hos TRR. QS4 har det ikke i D001, D002 eller D003, og testbrugeren må ikke bruge MB1B til at flytte det. TRR havde heller intet i PS4 den 15.12.2026. SAP-trinnet (antal i MI04) er testet med to materialer hos TCD i D000 og er samme kode.
+- Rigtige Word-guides fra M: med den nye `mammoth`, fordi testen skulle holdes lukket. Testet med et Word-dokument med overskrifter, trin, tabel og link, hvor gammel og ny version giver samme resultat.
 - Intet er kørt i PS4, fordi testen skulle holdes lukket.
 
 ## Resultater (29.12.2026, QS4 klient 100)
