@@ -49,7 +49,7 @@ Oprettet: 2026-12-29. 1.7.3 blev udgivet, uden at SAP-delen for TRR's tilbehør 
 - [x] Flere materialer på ét dokument med den minimerede prøvekørsel i MI31: 105000958, 84 og 7 serienumre, bogført.
 - [x] Build og opstartstest med Hub'en lukket (29.12.2026): bygget fra `e858b05`, `release/Supply Chain Hub-1.7.4-win.zip` (242.242.094 bytes, SHA-256 `5471e783417e8363aa73d37e7d52838653a89a875fdfe18fa3ac9d4eb463490d`). Alle ændrede filer er ens med kilden, login åbner, og Word til PDF virker.
 - [ ] Jacob prøver 1.7.4 på sin pc og åbner et par rigtige Word-guides.
-- [ ] Listen "Ikke testet" er tom, eller Jacob har sagt ja til hvert punkt.
+- [x] Listen "Ikke testet" er tom, eller Jacob har sagt ja til hvert punkt: Jacob godkendte udgivelsen 29.12.2026 med de punkter, der står på listen.
 - [ ] Udgivelse på GitHub, kun når Jacob siger til. Jacob lægger zip'en på M:.
 
 ## Ikke testet
