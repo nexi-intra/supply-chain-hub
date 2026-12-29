@@ -29,6 +29,13 @@ test('archive lines: counted lines with approval and the SAP document; deleted d
   assert.equal(lines[1].doc, null, 'a deleted document is not shown')
 })
 
+test('a line no posted document holds is archived as approved, although the material is posted on another storage location', () => {
+  const row = sloc => ({ material: 'R1', description: '', kind: 'accessory', sloc, stockType: 'unrestricted', sapQty: 5, counted: 4, diff: -1 })
+  const docs = [{ docNo: '105000939', year: '2026', status: 'posted', sloc: 'D003', stockType: 'unrestricted', lines: [{ material: 'R1' }] }]
+  const lines = archiveLines({ count: { id: 'c1', name: 'Tilbehør' }, rows: [row('D002'), row('D003')], approvals: { R1: { status: 'posted', by: { name: 'Mona' }, at: 5 } }, docs })
+  assert.deepEqual(lines.map(line => [line.sloc, line.approval.status, line.doc?.docNo ?? null]), [['D002', 'approved', null], ['D003', 'posted', '105000939']])
+})
+
 test('a document SAP may or may not have is archived as unknown', () => {
   const rows = [{ material: 'R1', description: '', kind: 'accessory', sloc: 'D000', stockType: 'unrestricted', sapQty: 5, counted: 4, diff: -1 }]
   const docs = [{ docNo: '105000894', year: '2026', status: 'counted', sloc: 'D000', stockType: 'unrestricted', lines: [{ material: 'R1' }], sapUnknown: { step: 'post', status: 'counted' } }]

@@ -327,7 +327,7 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
    * An empty serial list is a Zero Count in MI04, which posts the whole book stock as a loss: unless SAP has none today
    * either, the material must be on `confirmZero` (the list the user was shown), else PIDOC_ZERO_CONFIRM. Checked
    * before anything goes into SAP.
-   * A quantity line (MI04) of an approved material that SAP had stock of at approval, but that has no line in the stored
+   * A line of an approved material that SAP had stock of at approval, but that has no line in the stored
    * day figures, is entered only when it is on `confirmMissing` (as "Hent dagens SAP-tal" asks, DOC_STOCK_MISSING): the
    * figures may be an empty export saved by an older client, else PIDOC_MISSING_CONFIRM. Materials confirmed at "Hent
    * dagens SAP-tal" for these very figures (`confirmedMissing` with the same fetchedAt) are not asked about again.
@@ -364,8 +364,8 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     const rowOf = material => rows.find(item => item.material === material && item.sloc === doc.sloc && item.stockType === doc.stockType)
     // "<material> <sloc>[ blocked]", as DOC_STOCK_MISSING lists them.
     const confirmedAtFetch = new Set(confirmedMissing && confirmedMissing.fetchedAt === fetchedAt && Array.isArray(confirmedMissing.materials) ? confirmedMissing.materials : [])
-    // Older printed documents used the transaction as the only indication of serial management (hasSerials).
-    const missing = pending.filter(line => !hasSerials(line)).map(line => rowOf(line.material))
+    // Also serial numbers: SAP showing none today would otherwise be a Zero Count nobody was asked about.
+    const missing = pending.map(line => rowOf(line.material))
       .filter(row => row?.status === 'approved' && row.sapAtApproval > 0 && row.sapToday === 0)
       .map(row => `${row.material} ${row.sloc}${row.stockType === 'blocked' ? ' blocked' : ''}`)
       .filter(key => !confirmedAtFetch.has(key))
@@ -653,6 +653,7 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
     const read = sap.counts?.read || 'skipped'
     if (read !== 'read' && read !== 'skipped') notes.push(`Antal og serienumre kunne ikke læses i SAP: ${sap.counts?.message || read}`)
     const serialsOf = new Map()
+    const unread = new Set()
     // Only serials entered in MI04 (blocked stock) are compared: today's list may hold the long serials where MI05 shows
     // SAP's short ones, and whether MI05 shows serials entered in ZMS_COUNT_SERIAL is not verified in QS4.
     const serialsInMi04 = countIn(doc).transaction === 'MI04'
@@ -662,7 +663,11 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
         if (!item || item.deleted || typeof item.counted !== 'number') continue
         const entered = doc.entered?.[line.material]
         if (typeof entered?.qty === 'number' && entered.qty !== item.counted) differences.push(`${line.material}: SAP har talt ${item.counted}, Optælling har lagt ${entered.qty} på.`)
-        if (!serialsInMi04 || !hasSerials(line) || !Array.isArray(item.serials)) continue
+        if (!serialsInMi04 || !hasSerials(line)) continue
+        if (!Array.isArray(item.serials)) {
+          if (item.counted > 0) { notes.push(`${line.material}: serienumrene kunne ikke læses i SAP. Tjek dem i MI05.`); unread.add(line.material) }
+          continue
+        }
         let list
         try {
           list = (await counts.copySerials(user, id, { material: line.material, sloc: doc.sloc, stockType: doc.stockType, forDoc: true })).serials
@@ -679,7 +684,7 @@ function createPiDocService({ counts, repo, roles, writer, system, writeEnabled 
         if (!serials.same) differences.push(`${line.material}: ${serials.sap} serienumre i SAP og ${serials.list} på dagens liste.${missing.length ? ` Mangler i SAP: ${names(missing)}.` : ''}${extra.length ? ` Ikke på listen: ${names(extra)}.` : ''}`)
       }
     }
-    const countedInSap = line => typeof byMaterial.get(upper(line.material))?.counted === 'number'
+    const countedInSap = line => typeof byMaterial.get(upper(line.material))?.counted === 'number' && !unread.has(line.material)
     // A posted document's materials are all marked "Bogført i SAP" when a manager lists the documents (markMissedPostings,
     // also in 1.7.0), so one SAP posted without some of its lines is shown, never taken over.
     const postedInSap = line => { const item = byMaterial.get(upper(line.material)); return Boolean(item) && !item.deleted }

@@ -91,9 +91,14 @@ function linesAtApproval({ approvals = {}, events = [], serialManaged }) {
  * A mark without any posted document of the material (set by hand in older versions) counts for every line.
  */
 function lineStatus(status, row, piDocs) {
-  if (status !== 'posted') return status
+  return status === 'posted' && postedElsewhere(row, piDocs).length ? 'approved' : status
+}
+
+/** Where posted SAP documents hold the material of `row` ("D003", "D003 blocked"); empty when one holds the row itself. */
+function postedElsewhere(row, piDocs) {
   const posted = piDocs.filter(doc => doc.status === 'posted' && (doc.lines || []).some(line => line.material === row.material))
-  return posted.length && !posted.some(doc => doc.sloc === row.sloc && doc.stockType === row.stockType) ? 'approved' : 'posted'
+  if (posted.some(doc => doc.sloc === row.sloc && doc.stockType === row.stockType)) return []
+  return [...new Set(posted.map(doc => `${doc.sloc}${doc.stockType === 'blocked' ? ' blocked' : ''}`))].sort()
 }
 
 /**
@@ -110,6 +115,7 @@ function buildCountDoc({ rows, approvals = {}, doc = null, piDocs = [], missingO
   const missing = new Set()
   const result = rows.map(row => {
     const status = lineStatus(approvals[row.material]?.status || 'open', row, piDocs)
+    const elsewhereDocs = approvals[row.material]?.status === 'posted' ? postedElsewhere(row, piDocs) : []
     const approved = status === 'approved' || status === 'posted'
     if (!approved) missing.add(row.material)
     const line = today ? today.get(keyOf(row.material, row.sloc, row.stockType)) : null
@@ -161,6 +167,7 @@ function buildCountDoc({ rows, approvals = {}, doc = null, piDocs = [], missingO
       needsSerials,
       serialLinesAtApproval,
       foundElsewhere: elsewhere,
+      ...(elsewhereDocs.length ? { postedElsewhere: elsewhereDocs } : {}),
     }
   })
   return { rows: result, missingApproval: missing.size, withSerials }
@@ -175,4 +182,4 @@ function confirmedAll(current, confirmed) {
   return current.every(item => list.has(item))
 }
 
-module.exports = { docLinesFromSnapshot, missingAtApproval, linesAtApproval, approvedWithLinesText, buildCountDoc, confirmedAll }
+module.exports = { docLinesFromSnapshot, missingAtApproval, linesAtApproval, approvedWithLinesText, lineStatus, buildCountDoc, confirmedAll }

@@ -143,6 +143,19 @@ test('the Excel report has summary, differences, serial numbers, move list and c
   assert.deepEqual(docs.slice(2).map(row => `${row[0]}:${row[2]}:${row[5]}:${row[6] ?? ''}:${row[10] ?? ''}`), ['105000991:Udskrevet:INT4300-4921-0-R::', '105000991:Udskrevet:INT4300-4921-0::'], 'one row per material; a reservation without a number is left out')
 })
 
+test('the reports show a material as posted only on the storage location and stock type its document posted', async () => {
+  const data = reportData()
+  // Free stock is posted; the blocked piece of the same material has no document.
+  data.approvals['INT4300-4921-0'] = { status: 'posted', by: { name: 'Mona' }, at: 10, postedBy: { name: 'Mona' }, postedAt: 20 }
+  data.piDocs[1] = { ...data.piDocs[1], status: 'posted', postedBy: { name: 'Mona', at: 20 } }
+  const workbook = require('./report.cjs').buildWorkbook(data)
+  const rows = []
+  workbook.getWorksheet('Alle materialer').eachRow(row => rows.push(row.values.slice(1)))
+  const head = rows[0]
+  const cells = rows.filter(row => row[0] === 'INT4300-4921-0').map(row => [row[head.indexOf('Lagertype')], row[head.indexOf('Status')], row[head.indexOf('Bogført af')] || ''])
+  assert.deepEqual(cells.sort(), [['Blocked', 'Godkendt', ''], ['Unblocked', 'Bogført i SAP', 'Mona']])
+})
+
 test('in English the count report and the final status report have English sheets, headings and labels – no Danish text', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'countpoint-report-en-'))
   const data = reportData()

@@ -1040,7 +1040,17 @@ test('a posted SAP document for one storage location leaves the same material on
   await tina.markPosted(TINA, id, ['R179-0001-0-R'])
   const rows = (await tina.countDoc(TINA, id)).rows.map(row => [row.sloc, row.status, row.approved])
   assert.deepEqual(rows.sort(), [['D002', 'approved', true], ['D003', 'posted', true]])
-  assert.equal((await tina.getState(TINA, id)).approvals['R179-0001-0-R'].status, 'posted', 'what is stored on M: is unchanged, as older versions read it')
+  const state = await tina.getState(TINA, id)
+  assert.equal(state.approvals['R179-0001-0-R'].status, 'posted', 'what is stored on M: is unchanged, as older versions read it')
+  assert.deepEqual(state.rows.map(row => [row.sloc, row.notPosted === true]).sort(), [['D002', true], ['D003', false]], 'the screens show D002 as not posted')
+  assert.deepEqual([state.progress.materials.approved, state.progress.materials.posted], [1, 0], 'a material is posted when all of it is')
+
+  // SAP's figures of the day have no D002 (a partial export): asked about, although the material is posted on D003.
+  ctx.sap.mb52 = ctx.sap.mb52.filter(row => !(row.material === 'R179-0001-0-R' && row.sloc === 'D002'))
+  ctx.sap.serials = ctx.sap.serials.filter(row => row.serial !== 'P2')
+  await assert.rejects(tina.fetchDocStock(TINA, id), error => error.code === 'DOC_STOCK_MISSING' && /: R179-0001-0-R D002 blocked$/.test(error.message))
+  ctx.sap.mb52 = ctx.sap.mb52.filter(row => row.material !== 'R179-0001-0-R')
+  await assert.rejects(tina.fetchDocStock(TINA, id), error => error.code === 'DOC_STOCK_MISSING' && /: R179-0001-0-R D002 blocked$/.test(error.message), 'D003 is posted: SAP need not have it any more')
 })
 
 test('a new count is terminals or accessories; accessories only in D000, and accessories elsewhere show as an error', async () => {

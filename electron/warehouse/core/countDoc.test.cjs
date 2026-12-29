@@ -40,6 +40,8 @@ test('a posted SAP document posts only its own storage location and stock type o
   assert.deepEqual(statuses('posted', []), ['posted', 'posted', 'posted'], 'marked by hand in an older version: no document tells which line')
   assert.deepEqual(statuses('posted', [sapDoc('deleted', 'D003'), sapDoc('posted', 'D003', 'R1')]), ['posted', 'posted', 'posted'])
   assert.deepEqual(statuses('approved', [sapDoc('posted', 'D003')]), ['approved', 'approved', 'approved'], 'the mark is still missing (a failed write)')
+  const elsewhere = buildCountDoc({ rows, approvals: { 'R179-0001-0-R': { status: 'posted' } }, piDocs: [sapDoc('posted', 'D003')] }).rows.map(item => item.postedElsewhere)
+  assert.deepEqual(elsewhere, [['D003 blocked'], undefined, ['D003 blocked']], 'where the material is posted, on the lines that are not')
 })
 
 test('the SAP stock of the day carries the serials of each serial-managed line; a serial without stock still gets a line', () => {

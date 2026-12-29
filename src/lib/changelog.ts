@@ -11,7 +11,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: '1.7.4',
     items: [
       'Optælling: SAP-vinduerne åbner nu i fuld størrelse, når du skal trykke noget i SAP (opret, print, læg antal på, bogfør og slet), og når du bruger "Vis i SAP"',
-      'Optælling: står samme materiale på flere storage locations, kan hver lokation nu få sit eget SAP-dokument, også efter det første er bogført. Før stod alle lokationerne som bogført',
+      'Optælling: står samme materiale på flere storage locations, kan hver lokation nu få sit eget SAP-dokument, også efter det første er bogført. Før stod alle lokationerne som bogført. Oversigt, Godkendelse, rapporter og arkiv viser også bogført pr. lokation',
       'Optælling: "Tjek i SAP" viser nu også SAP\'s antal for materialer uden serienumre',
     ],
   },

@@ -466,6 +466,8 @@ export interface CountDocRow {
   serialLinesAtApproval?: boolean
   /** Serials missing at approval that another count of the status found: the document writes them off unless they are moved in SAP first. */
   foundElsewhere?: ({ serial: string } & Pick<FoundElsewhere, 'countId' | 'countName' | 'place' | 'byName' | 'at'>)[]
+  /** Where the material is posted in SAP ("D003 blocked"), on a line that is not posted itself. */
+  postedElsewhere?: string[]
 }
 
 export interface CountDoc {
@@ -615,6 +617,8 @@ export interface ResultRow {
   frozenAt?: number
   /** Counted after the approval (not part of the frozen difference). */
   countedAfter?: number
+  /** The material is posted in SAP, but not on this storage location and stock type. */
+  notPosted?: boolean
 }
 
 export interface CountLine {

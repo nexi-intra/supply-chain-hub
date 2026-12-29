@@ -287,6 +287,19 @@ test('quantities are never entered from day figures that lack an approved materi
   assert.deepEqual(calls, [{ docNo: '105000917', year: '2026', entries: [{ material: 'R2', qty: 3 }] }])
 })
 
+test('serial numbers SAP had at approval but not in the figures of the day are asked about too, never a silent Zero Count', async () => {
+  let stored = { D11: { id: 'D11', docNo: '105000920', year: '2026', status: 'printed', sloc: 'D002', stockType: 'blocked', createdBy: { email: 'mona@x' }, lines: [{ material: 'R179', serialManaged: true, transaction: 'ZMS_COUNT_SERIAL' }] } }
+  const calls = []
+  const rows = [row('R179', 'accessory', { sloc: 'D002', stockType: 'blocked', serialManaged: true, sapAtApproval: 3, sapToday: 0, docQty: 0 })]
+  const repo = { getPiDocs: async () => structuredClone(stored), changePiDocs: async (team, id, change) => { stored = change(structuredClone(stored)).all } }
+  const writer = { enterCounts: async request => { calls.push(request); return { message: 'ok' } } }
+  const service = createPiDocService({ counts: { countDoc: async () => ({ fetchedAt: Date.now(), rows }), copySerials: async () => ({ serials: [] }) }, repo, roles: { roleOf: async () => 'admin' }, writer, system: 'QS4' })
+  await assert.rejects(service.count(ANNA, 'c1', 'D11'), error => error.code === 'PIDOC_MISSING_CONFIRM' && /: R179 D002 blocked$/.test(error.message))
+  assert.deepEqual(calls, [], 'nothing went into SAP')
+  await service.count(ANNA, 'c1', 'D11', { confirmMissing: ['R179 D002 blocked'] })
+  assert.deepEqual(calls, [{ docNo: '105000920', year: '2026', entries: [{ material: 'R179', qty: 0, serials: [] }] }])
+})
+
 test('the Zero Count check comes after the stale-figures and quantity-line checks', async () => {
   let stored = { D5: { id: 'D5', docNo: '105000914', year: '2026', status: 'printed', sloc: 'D000', stockType: 'unrestricted', createdBy: { email: 'mona@x' }, lines: [{ material: 'INT2-0', transaction: 'ZMS_COUNT_SERIAL' }] } }
   const state = { fetchedAt: null, rows: [row('INT2-0', 'new', { docQty: 0, sapToday: 5 })] }
@@ -1118,6 +1131,19 @@ test('Tjek i SAP: quantities and serial numbers of a counted blocked document (M
   const same = await service.status(MONA, 'c1', '105000901')
   assert.deepEqual(same.items.find(item => item.material === 'INT1-0').serials, { sap: 2, list: 2, same: true, missing: [], extra: [] })
   assert.deepEqual(sentences(same), ['R1: SAP har talt 5, Optælling har lagt 3 på.'])
+})
+
+test('Tjek i SAP: serial numbers of a blocked document that could not be read are said so, and its quantities are never taken over', async t => {
+  const lines = [{ material: 'INT1-0', serialManaged: true, transaction: 'ZMS_COUNT_SERIAL' }]
+  const docs = { 105000901: sapDoc('105000901', 'printed', { kind: 'new', stockType: 'blocked', lines }) }
+  const { sap, service } = flow(t, { docs, rows: COUNT_ROWS })
+  const answer = serials => sapAnswer({ counted: 'all', items: [sapItem('INT1-0', { counted: 2, serialCount: serials && serials.length, serials })], counts: { read: 'read', message: '' } })
+  sap.status = async () => answer(null)
+  const unread = await service.status(MONA, 'c1', '105000901')
+  sentences(unread)
+  assert.deepEqual([unread.notes, unread.proposal], [['INT1-0: serienumrene kunne ikke læses i SAP. Tjek dem i MI05.'], null])
+  sap.status = async () => answer(['A1', 'A2'])
+  assert.equal((await service.status(MONA, 'c1', '105000901')).proposal, 'counted')
 })
 
 test('Tjek i SAP: serial numbers counted in ZMS_COUNT_SERIAL are not compared, and today\'s list is not fetched for them', async t => {

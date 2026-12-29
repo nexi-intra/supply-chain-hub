@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { SapActionButton } from '@/components/warehouse/SapActionButton'
 import { errorCode, errorMaterials, errorMessage } from '@/lib/warehouse/errors'
 import { fetchSteps, formatDateTime, formatNumber } from '@/lib/warehouse/format'
+import { mayPostTwice } from '@/lib/warehouse/postedTwice'
 import { cn } from '@/lib/utils'
 import type { CountDoc, CountDocRow, FetchStep, PiDoc, PiDocList, PiDocSapStatus } from '@/types/warehouse'
 import type { PanelProps } from './CountView'
@@ -117,6 +118,11 @@ export function DocPanel({ id, open, state }: PanelProps) {
 
   const createDoc = async () => {
     if (!selection) return
+    const risky = mayPostTwice(chosenRows)
+    if (risky.length) {
+      const list = risky.map(row => `${row.material} ${row.sloc} (${row.diff! > 0 ? '+' : ''}${formatNumber(row.diff!)})`).join(', ')
+      if (!window.confirm(t(`Er differencen allerede bogført direkte i SAP?\n\n${list}\n\nMaterialet er bogført på en anden storage location. Er differencen her også bogført i SAP, så opret ikke dokumentet, for så bogføres den to gange. Tryk OK, hvis den ikke er bogført.`, `Is the difference already posted directly in SAP?\n\n${list}\n\nThe material is posted on another storage location. If the difference here is posted in SAP too, do not create the document, because it would be posted twice. Press OK if it is not posted.`))) return
+    }
     setBusy('create')
     try {
       const result = await window.electronWarehouse!.piDocs.create({ id, ...selection })
@@ -555,7 +561,7 @@ const serialMismatch = (row: CountDocRow) => row.serialManaged && row.docQty !==
 
 function DocQty({ row, fetched }: { row: CountDocRow; fetched: boolean }) {
   if (!row.approved) return <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-300">{t('Mangler godkendelse', 'Needs approval')}</Badge>
-  if (row.serialLinesAtApproval) return <span role="alert" className="inline-block max-w-56 text-left text-xs font-medium text-destructive">{row.status === 'posted' ? t('Godkendt med tællelinjer med antal. Tjek det bogførte antal i SAP.', 'Approved with count lines with a quantity. Check the posted quantity in SAP.') : t('Godkendt med tællelinjer med antal. Nulstil materialet, slet linjen og godkend igen.', 'Approved with count lines with a quantity. Reset the material, delete the line and approve again.')}</span>
+  if (row.serialLinesAtApproval) return <span role="alert" className="inline-block max-w-56 text-left text-xs font-medium text-destructive">{row.postedElsewhere ? t('Godkendt med tællelinjer med antal, og materialet er bogført på en anden storage location. Lav dokumentet for denne linje i SAP.', 'Approved with count lines with a quantity, and the material is posted on another storage location. Make the document for this line in SAP.') : row.status === 'posted' ? t('Godkendt med tællelinjer med antal. Tjek det bogførte antal i SAP.', 'Approved with count lines with a quantity. Check the posted quantity in SAP.') : t('Godkendt med tællelinjer med antal. Nulstil materialet, slet linjen og godkend igen.', 'Approved with count lines with a quantity. Reset the material, delete the line and approve again.')}</span>
   if (row.needsSerials) return <span className="text-xs text-amber-700 dark:text-amber-300">{t('Hent igen (serienumre)', 'Fetch again (serial numbers)')}</span>
   if (!fetched || row.docQty === null) return <span className="text-xs text-muted-foreground">{t('Hent dagens SAP-tal', "Fetch today's SAP figures")}</span>
   if (row.docQty < 0) {

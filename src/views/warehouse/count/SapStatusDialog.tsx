@@ -87,7 +87,7 @@ export function SapStatusDialog({ countId, status, onClose, onApplied }: { count
             {status.differences.map(text => <li key={text} className="flex gap-2"><Warning size={16} className="mt-0.5 shrink-0" /> {text}</li>)}
           </ul>
         ) : (
-          <p role="status" className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm"><CheckCircle size={16} /> {t('SAP og Optælling er enige.', 'SAP and Stock count agree.')}</p>
+          <p role="status" className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm"><CheckCircle size={16} /> {status.notes.length ? t('Ingen forskelle i det, der kunne læses i SAP.', 'No differences in what could be read in SAP.') : t('SAP og Optælling er enige.', 'SAP and Stock count agree.')}</p>
         )}
         {status.notes.map(text => <p key={text} className="text-sm text-muted-foreground">{text}</p>)}
         {status.items.length > 0 && (

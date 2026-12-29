@@ -107,7 +107,7 @@ export function OverviewPanel({ id, open, state }: PanelProps) {
                     <td className="px-3 py-1.5 text-right tabular-nums">{formatMoney(row.valueDiff)}</td>
                     <td className="space-x-1 px-3 py-1.5 text-right">
                       {row.misplaced && <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-300">{t('Flyt', 'Move')} → {row.suggestions[0] || '?'}</Badge>}
-                      {row.frozenAt !== undefined && <FrozenBadge row={row} posted={state.approvals[row.material]?.status === 'posted'} />}
+                      {row.frozenAt !== undefined && <FrozenBadge row={row} posted={state.approvals[row.material]?.status === 'posted' && !row.notPosted} />}
                       {row.sapMismatch && <SapMismatchBadge sapQty={row.sapQty} sapSerials={row.sapSerials} sloc={row.sloc} />}
                       {row.serialManaged && row.countedSerials > 0 && <CopySerialsButton id={id} row={row} rule={open.serialRules?.[row.material]} />}
                     </td>

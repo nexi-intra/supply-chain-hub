@@ -8,7 +8,7 @@ const { storageRulesFor, suggestRulesFromStock, KINDS } = require('./core/classi
 const { buildSnapshot, indexSnapshot, summarizeSnapshot, normalizeMaterial, normalizeScope, MATERIAL_PATTERN } = require('./core/snapshot.cjs')
 const { scopeStockTypes, scopeKinds, scopeOverlap, describeOverlap, TERMINAL_KINDS, ACCESSORY_KINDS } = require('./core/scopes.cjs')
 const { normalizeSerial, matchSerial, activeEvents, aggregateCount, registeredSerials, foundElsewhere, applyApprovals, freezeRows, buildCountLists, computeProgress } = require('./core/countState.cjs')
-const { docLinesFromSnapshot, missingAtApproval, linesAtApproval, approvedWithLinesText, buildCountDoc, confirmedAll } = require('./core/countDoc.cjs')
+const { docLinesFromSnapshot, missingAtApproval, linesAtApproval, approvedWithLinesText, lineStatus, buildCountDoc, confirmedAll } = require('./core/countDoc.cjs')
 const { normalizeMatdoc } = require('./core/sapParsers.cjs')
 const { matdocTarget } = require('./core/matdocTarget.cjs')
 const { scannedSerial } = require('./core/serialInput.cjs')
@@ -752,7 +752,11 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
       materialLocks(state),
     ])
     const aggregate = applyApprovals(state.aggregate, approvals)
-    const progress = computeProgress({ snapshot: state.snapshot, aggregate, countLists: state.countLists, events: state.events || [], approvals, now: now() })
+    const rows = await withNotPosted(state, aggregate.rows, approvals)
+    // A material counts as posted in the progress when every line of it with stock or a count is.
+    const partly = new Set(rows.filter(row => row.notPosted && (row.sapQty > 0 || row.counted > 0)).map(row => row.material))
+    const progressApprovals = partly.size ? Object.fromEntries(Object.entries(approvals).map(([material, approval]) => [material, partly.has(material) ? { ...approval, status: 'approved' } : approval])) : approvals
+    const progress = computeProgress({ snapshot: state.snapshot, aggregate, countLists: state.countLists, events: state.events || [], approvals: progressApprovals, now: now() })
     // Not awaited: a write to M: can take 30 s, and the count must not wait for it.
     saveSummary(state, progress, aggregate)
     return {
@@ -761,7 +765,7 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
       snapshotFetchedAt: state.snapshot.fetchedAt,
       me: meOf(user, rights),
       progress,
-      rows: aggregate.rows,
+      rows,
       totals: aggregate.totals,
       lines: aggregate.lines,
       moves: aggregate.moves.slice(0, LIST_LIMIT),
@@ -781,6 +785,13 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
       unsentPcs: unsentWriters(state.journalWriters || [], { now: now(), exclude: [state.journal.writer], closedAt: state.meta.status === 'closed' ? state.meta.closedAt : null }).map(({ email, name, since, pending }) => ({ email, name, since, pending })),
       myLastEvents: state.journal.events().filter(event => event.type !== 'undo').slice(-20).reverse(),
     }
+  }
+
+  /** `notPosted` on the rows of posted materials that no posted SAP document holds (lineStatus). The documents are only read when a material is posted. */
+  async function withNotPosted(state, rows, approvals) {
+    if (!Object.values(approvals).some(approval => approval?.status === 'posted')) return rows
+    const piDocs = Object.values(await repo.getPiDocs(state.team, state.id).catch(() => ({})))
+    return rows.map(row => (approvals[row.material]?.status === 'posted' && lineStatus('posted', row, piDocs) !== 'posted' ? { ...row, notPosted: true } : row))
   }
 
   function saveSummary(state, progress, aggregate, force = false) {
@@ -1900,11 +1911,13 @@ function createCountService({ repo, storeFor, fetcher, placementSource = null, r
     }
     // A line with only serials (qty 0 in MB52) is "SAP i dag 0" too.
     const today = new Set(lines.filter(line => line.qty > 0).map(line => `${line.material}|${line.sloc}|${line.stockType}`))
-    const approvals = await repo.getApprovals(state.team, state.id)
+    // Per line: a material posted on one storage location still needs its figures on the others (lineStatus).
+    const [approvals, piDocs] = await Promise.all([repo.getApprovals(state.team, state.id), repo.getPiDocs(state.team, state.id).then(Object.values, () => [])])
     const missing = []
     for (const [material, approval] of Object.entries(approvals)) {
-      if (approval?.status !== 'approved' || !Array.isArray(approval.frozen)) continue
+      if (!Array.isArray(approval?.frozen)) continue
       for (const row of approval.frozen) {
+        if (lineStatus(approval.status, { material, sloc: row.sloc, stockType: row.stockType }, piDocs) !== 'approved') continue
         if (row.sapQty > 0 && !today.has(`${material}|${row.sloc}|${row.stockType}`)) missing.push(`${material} ${row.sloc}${row.stockType === 'blocked' ? ' blocked' : ''}`)
       }
     }
