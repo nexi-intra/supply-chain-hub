@@ -36,11 +36,14 @@ TRR kan ikke oprette en optælling af tilbehør, fordi appen bygger på TCD's op
 
 ### Pakke-advarsler fra Dependabot (besluttet 15.12.2026 ved udgivelsen af 1.7.2)
 
-Ikke med i 1.7.3: Jacob godkendte udgivelsen 29.12.2026 uden dem. De flyttes til næste version.
+Ikke med i 1.7.3: Jacob godkendte udgivelsen 29.12.2026 uden dem. De flyttes til næste version. 1.7.2 har de samme pakkeversioner.
 
+- [ ] Start med `mammoth` 1.12.0 til 1.12.3 (ny 21.12.2026, høj). Appen er berørt: `GuideViewer.tsx` og `docxImporter.ts` læser også stilregler, der er gemt i Word-filen, så en ondsindet Word-fil kan få vinduet til at hænge. Afprøv import af Word-guides og "Original formatering".
+- [ ] `semver` 7.7.3 til 7.8.6 (ny 27.12.2026, middel, via electron-updater).
+- [ ] `http-cache-semantics` 4.2.0 til 4.3.0 (ny 24.12.2026, høj, kun byggeværktøjer).
 - [ ] Override `unzipper` til 0.12.5 for exceljs, og afprøv Excel-import og rapporter.
 - [ ] Ret `minimatch`-overriden fra 11.0.9 til 11.0.10.
-- [ ] Glob 7.2.3 via exceljs har ingen rettelse: afvis advarslen på GitHub med begrundelsen, at appen ikke bruger den sårbare funktion, eller find en anden løsning. Spørg Jacob først.
+- [ ] Glob 7.2.3 via exceljs (advarslen er ikke længere åben på GitHub 29.12.2026, så tjek først, om punktet kan lukkes) har ingen rettelse: afvis advarslen på GitHub med begrundelsen, at appen ikke bruger den sårbare funktion, eller find en anden løsning. Spørg Jacob først.
 
 ## Fase 3 - åbne punkter fra 1.7.2
 
@@ -58,9 +61,9 @@ Ikke med i 1.7.3: Jacob godkendte udgivelsen 29.12.2026 uden dem. De flyttes til
 - [x] Lokalt build af 1.7.3 til Jacobs afprøvning (29.12.2026): `develop/1.7.3` ved `8b6fdc7`, `npm.cmd run electron:build`, `release/Supply Chain Hub-1.7.3-win.zip` (242.865.060 bytes, SHA-256 `229DF3741737A267E1265A4EEF61742F7D523DEEC07FB1A374BB835B7D0DF77A`). Version, rettelser og alle 19 SAP-scripts er kontrolleret mod kilden, og app.asar i zip'en er den samme som i win-unpacked. `verify-packaged-release` bestod med Hub'en lukket: login åbner, og Word til PDF virker. Jacob valgte at prøve buildet, før det udgives på GitHub.
 - [ ] Jacob har prøvet buildet lokalt: "Ny optælling" med tilbehør i D003 for TRR.
 - [x] Udgivelsen er godkendt af Jacob 29.12.2026. Koden er den samme som i buildet, så der er ikke bygget igen. En kollegas navn blev fjernet fra planerne før push, og derfor fik de lokale commits nye id'er.
-- [ ] Push `develop/1.7.3` og `release/1.7.3`, PR mod `main`, grønt CodeQL-tjek.
-- [ ] GitHub-release og tag `v1.7.3` med fuld commit-id.
-- [ ] Flet PR'en med `node scripts/github-ops.cjs merge-pr <nr> <head-sha>`.
+- [x] Push `develop/1.7.3` og `release/1.7.3`, PR #25 mod `main` (29.12.2026). CodeQL grøn på `56acdb4` (JavaScript/TypeScript og Python). De nye commits blev gennemsøgt for nøgler uden fund.
+- [x] GitHub-release og tag `v1.7.3` på `56acdb4` (fuld commit-id): `Supply.Chain.Hub-1.7.3-win.zip` (242.865.060 bytes), SHA-256 `229df3741737a267e1265a4eef61742f7d523deec07fb1a374bb835b7d0df77a`, samme som lokalt.
+- [x] PR #25 flettet med `github-ops.cjs merge-pr` og grønne tjek: `main` står på 1.7.3 (`1cb33c2`).
 - [ ] Udgiv zip'en på opdateringsdrevet på M: (Jacobs trin).
 
 ## Backlog
