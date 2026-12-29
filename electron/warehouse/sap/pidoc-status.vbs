@@ -332,15 +332,20 @@ Function ReadItems()
 End Function
 
 ' The serial numbers of the item on row <rowNo> in MI05: SAP's dialog, read page by page and left with Continue. A
-' material without serial numbers gets no dialog; its fields stay empty. False when SAP shows something else.
+' material without serial numbers gets no dialog; its fields stay empty. When no item of the document has serial numbers
+' MI05 has no button for it at all (QS4). False when SAP shows something else.
 Function ReadSerials(rowNo, info)
   On Error Resume Next
-  Dim windows, code, count, values, state
+  Dim windows, code, count, values, state, button
   ReadSerials = False
   Err.Clear
   s.findById(SUB_AREA_MI05 & "txtRM07I-ZEILI[" & rowNo & ",0]").SetFocus
   If Err.Number <> 0 Then Err.Clear : countsMessage = "line-not-found: " & info.material : Exit Function
-  s.findById("wnd[0]/tbar[1]/btn[25]").press
+  Set button = Nothing
+  Set button = s.findById("wnd[0]/tbar[1]/btn[25]")
+  Err.Clear
+  If button Is Nothing Then ReadSerials = True : Exit Function
+  button.press
   WaitIdle
   windows = 0
   windows = s.Children.Count
