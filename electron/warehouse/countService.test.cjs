@@ -1003,6 +1003,27 @@ test('TRR counts blocked stock on D001, D002 and D003', async () => {
   await assert.rejects(anna.preview(ANNA, { scope: { type: 'slocs', slocs: ['D000', 'D004'], stockTypes: ['blocked'] } }), error => error.code === 'SCOPE_INVALID' && /D000/.test(error.message), 'TCD keeps the D000 rule')
 })
 
+test('TRR counts accessories on D001, D002 and D003 next to its terminal count', async () => {
+  const ctx = setup()
+  ctx.storeFor('TRR').set('statusser', { st0trr01: { id: 'st0trr01', team: 'TRR', name: 'Status Q4 2026', year: 2026, quarter: 4, state: 'open', startedBy: { email: 'mona@example.test', name: 'Mona' }, startedAt: 1, history: [], reports: [] } })
+  // SAP had one accessory in TRR's storage locations on 15.12.2026: a used printer with a serial number in D003.
+  ctx.sap.mb52.push(stock('R179-0001-0-R', 'D003', 1, 0, 100), stock('R162-0717', 'D001', 2, 0, 10), stock('INT4300-4921-0-R', 'D003', 1))
+  ctx.sap.serials.push(serial('P1', 'R179-0001-0-R', 'D003'), serial('T1', 'INT4300-4921-0-R', 'D003'))
+  const trine = ctx.service('pc6')
+  const scope = (slocs, kinds, stockTypes = ['unrestricted']) => ({ type: 'slocs', slocs, stockTypes, kinds })
+  const accessories = await trine.preview(TRINE, { scope: scope(['D003'], ['accessory']) })
+  assert.equal(accessories.summary.groups.accessory.lines, 1)
+  assert.deepEqual(accessories.accessoryOutside, [], 'D000 is where TCD keeps its accessories, not TRR')
+  const meta = await trine.createCount(TRINE, { token: accessories.token, name: 'D003 tilbehør' })
+  assert.deepEqual([meta.scope.slocs, meta.scope.kinds], [['D003'], ['accessory']])
+  assert.equal((await trine.scan(TRINE, meta.id, { serial: 'P1', place: 'A1.1' })).outcome, 'found')
+  const terminals = await trine.preview(TRINE, { scope: scope(['D003'], ['new', 'used']) })
+  await trine.createCount(TRINE, { token: terminals.token, name: 'D003 terminaler' })
+  const { active } = await trine.statusOverview(TRINE)
+  assert.deepEqual(active.taken.map(item => `${item.name}:${item.kinds.join('+')}`).sort(), ['D003 terminaler:new+used', 'D003 tilbehør:accessory'])
+  assert.ok((await trine.preview(TRINE, { scope: scope(['D001', 'D002'], ['accessory'], ['blocked']) })).token, 'blocked accessories on several storage locations')
+})
+
 test('a new count is terminals or accessories; accessories only in D000, and accessories elsewhere show as an error', async () => {
   const ctx = setup()
   ctx.sap.mb52.push(stock('R162-0717', 'D004', 5, 0, 25))

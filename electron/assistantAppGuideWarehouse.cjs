@@ -64,22 +64,22 @@ const WAREHOUSE_MODULE = {
       keywords: ['opret en optaelling', 'oprette en optaelling', 'opretter en optaelling', 'ny optaelling', 'lav en optaelling', 'starte en optaelling', 'create a count', 'create a stock count', 'new count', 'start a count', 'luo inventointi', 'luon inventoinnin', 'uusi inventointi', 'aloita inventointi', 'skapa en inventering', 'skapar en inventering', 'skapar jag en inventering', 'skapar jag en ny inventering', 'skapa', 'skapar', 'ny inventering', 'starta en inventering'],
       steps: [
         'Åbn "Arbejdsværktøjer" > "Optælling" og klik "Ny optælling" (det kræver en igangværende status, og at SAP er åbent).',
-        'Vælg storage locations, Unblocked eller Blocked, og om det er terminaler eller tilbehør. Blocked tælles kun i D000.',
+        'Vælg storage locations, Unblocked eller Blocked, og om det er terminaler eller tilbehør. Hos TCD tælles blocked og tilbehør kun i D000. TRR tæller begge dele i D001, D002 og D003.',
         'Klik "Hent fra SAP". Programmet henter lagerbeholdning og serienumre for hele D301 (ca. et minut) og viser, hvad der skal tælles.',
         'Giv optællingen et navn og klik "Opret optælling". Du bliver ansvarlig, og kolleger kan anmode om at deltage.',
       ],
-      notes: 'Hver storage location og lagertype tælles kun i én optælling pr. status. Programmet læser kun fra SAP, når en optælling oprettes.',
+      notes: 'Hver storage location og lagertype tælles kun i én optælling af terminaler og én optælling af tilbehør pr. status. Programmet læser kun fra SAP, når en optælling oprettes.',
     },
     {
       id: 'blocked-unblocked',
       title: 'Tæl blocked og unblocked lager',
       keywords: ['blocked lager', 'blocked stock', 'unblocked lager', 'unblocked stock', 'spaerret lager', 'spaerrede varer', 'fri lager', 'taelle blocked', 'taeller blocked', 'taele blocked', 'tael blocked', 'blocked optaelling', 'count blocked', 'count blocked stock', 'blocked count', 'blocked-varasto', 'blocked-varaston', 'unblocked-varasto', 'inventoi blocked', 'inventoin blocked', 'raekna blocked', 'raeknar blocked', 'blockerat lager', 'vis kun blocked', 'show only blocked'],
       steps: [
-        'Blocked (spærret) lager findes kun på D000 og tælles i sin egen optælling, fordi det bogføres for sig i SAP.',
-        'Klik "Ny optælling", vælg "Blocked" under Lagertype og D000, og klik "Hent fra SAP". Unblocked lager tælles i en anden optælling.',
+        'Blocked (spærret) lager tælles i sin egen optælling, fordi det bogføres for sig i SAP. Hos TCD findes det kun på D000. TRR har det på D001, D002 og D003.',
+        'Klik "Ny optælling", vælg "Blocked" under Lagertype og storage location (D000 hos TCD, D001, D002 eller D003 hos TRR), og klik "Hent fra SAP". Unblocked lager tælles i en anden optælling.',
         'Scanner du et blocked serienummer i en unblocked optælling (eller omvendt), fortæller programmet, hvilken optælling det hører til.',
       ],
-      notes: 'Tilbehør tælles også kun i D000. I oversigten kan du sætte flueben ved "Vis kun blocked".',
+      notes: 'Hos TCD tælles tilbehør også kun i D000. TRR tæller tilbehør i sine egne storage locations. I oversigten kan du sætte flueben ved "Vis kun blocked".',
     },
     {
       id: 'scan-serials',

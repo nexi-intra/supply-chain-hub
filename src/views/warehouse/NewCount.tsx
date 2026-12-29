@@ -10,6 +10,7 @@ import { Textarea } from '@/components/warehouse/ui'
 import { SapActionButton } from '@/components/warehouse/SapActionButton'
 import { errorMessage } from '@/lib/warehouse/errors'
 import { fetchSteps, formatMoney, formatNumber, kindLabel, stockLabel } from '@/lib/warehouse/format'
+import { slocAllowed, type CountGroup } from '@/lib/warehouse/newCountRules'
 import { cn } from '@/lib/utils'
 import type { WarehouseUser, CountPreview, FetchStep, Kind, StockType, TakenScope } from '@/types/warehouse'
 import { t } from '@/lib/warehouse/text'
@@ -22,7 +23,7 @@ interface NewCountProps {
 }
 
 type StockChoice = StockType
-type Group = 'terminals' | 'accessories'
+type Group = CountGroup
 
 const BLOCKED_SLOC = 'D000'
 const STOCK_CHOICES: { value: StockChoice; label: string }[] = [
@@ -68,11 +69,9 @@ export function NewCount({ user, onCancel, onCreated }: NewCountProps) {
   const types: StockType[] = [stockChoice]
   const kinds = GROUPS.find(item => item.value === group)!.kinds
   const tcd = user.team === 'TCD'
-  const onlyD000 = (stockChoice === 'blocked' && tcd) || group === 'accessories'
-  const allowed = (sloc: string) => !onlyD000 || sloc === BLOCKED_SLOC
+  const allowed = (sloc: string) => slocAllowed(sloc, user.team, stockChoice, group)
   const hasD000 = user.storageLocations.includes(BLOCKED_SLOC)
   const choices = STOCK_CHOICES.filter(choice => choice.value !== 'blocked' || hasD000 || user.team === 'TRR')
-  const groups = GROUPS.filter(item => item.value !== 'accessories' || hasD000)
   const slocTaken = (sloc: string) => types.flatMap(type => {
     const item = takenBy(taken, sloc, type, kinds)
     return item ? [{ type, item }] : []
@@ -137,21 +136,23 @@ export function NewCount({ user, onCancel, onCreated }: NewCountProps) {
           <div className="space-y-2">
             <p id="group-label" className="text-sm font-medium">{t('Hvad tælles', 'What is counted')}</p>
             <div className="inline-flex rounded-lg border p-1" role="radiogroup" aria-labelledby="group-label">
-              {groups.map(item => (
+              {GROUPS.map(item => (
                 <button
                   key={item.value}
                   type="button"
                   role="radio"
                   aria-checked={group === item.value}
                   disabled={fetching}
-                  onClick={() => { setGroup(item.value); setPreview(null); if (item.value === 'accessories') setSlocs(current => current.filter(sloc => sloc === BLOCKED_SLOC)) }}
+                  onClick={() => { setGroup(item.value); setPreview(null); setSlocs(current => current.filter(sloc => slocAllowed(sloc, user.team, stockChoice, item.value))) }}
                   className={cn('rounded-md px-4 py-1.5 text-sm font-medium transition', group === item.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}
                 >
                   {t(...item.label)}
                 </button>
               ))}
             </div>
-            {group === 'accessories' && <p className="text-xs text-muted-foreground">{t(`Tilbehør hører kun til på ${BLOCKED_SLOC}. Tilbehør på andre storage locations vises som fejl i forhåndsvisningen.`, `Accessories only belong on ${BLOCKED_SLOC}. Accessories on other storage locations are shown as errors in the preview.`)}</p>}
+            {group === 'accessories' && <p className="text-xs text-muted-foreground">{tcd
+              ? t(`Tilbehør hører kun til på ${BLOCKED_SLOC}. Tilbehør på andre storage locations vises som fejl i forhåndsvisningen.`, `Accessories only belong on ${BLOCKED_SLOC}. Accessories on other storage locations are shown as errors in the preview.`)
+              : t('Tilbehør tælles på de storage locations, du vælger. Tilbehør, der ifølge lagerreglerne ikke hører til dér, vises i forhåndsvisningen.', 'Accessories are counted on the storage locations you choose. Accessories that do not belong there according to the storage rules are shown in the preview.')}</p>}
           </div>
 
           <div className="space-y-2">
@@ -273,7 +274,7 @@ function FetchProgress({ step }: { step: FetchStep | null }) {
   )
 }
 
-function PreviewCard({ preview, team }: { preview: CountPreview; team: string }) {
+export function PreviewCard({ preview, team }: { preview: CountPreview; team: string }) {
   const { summary } = preview
   const groups = (['new', 'used', 'accessory'] as const).filter(kind => summary.groups[kind].lines > 0)
   return (
@@ -301,7 +302,7 @@ function PreviewCard({ preview, team }: { preview: CountPreview; team: string })
                 const group = summary.groups[kind]
                 return (
                   <tr key={kind} className="border-t">
-                    <td className="px-3 py-2 font-medium">{kindLabel(kind)}{team === 'TRR' && kind !== 'used' && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">{t('(uventet for TRR)', '(unexpected for TRR)')}</span>}</td>
+                    <td className="px-3 py-2 font-medium">{kindLabel(kind)}{team === 'TRR' && kind === 'new' && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">{t('(uventet for TRR)', '(unexpected for TRR)')}</span>}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatNumber(group.materials)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatNumber(group.unrestricted)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatNumber(group.blocked)}</td>

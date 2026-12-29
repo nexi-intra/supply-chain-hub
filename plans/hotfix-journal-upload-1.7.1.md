@@ -39,7 +39,7 @@
 
 - [x] Beslutning (Jacob, 15.12.2026): ingen særskilt udgivelse. Rettelsen kommer med i 1.7.2 sammen med MI04 og Tjek i SAP. TRR kører 1.7.0 ifølge Hubbens egen registrering af klientversioner
 - [x] Rettelsen er lagt ind i `develop/1.7.2`. Commit `ad496bf` på `hotfix/1.7.1-journal-upload` er kun historik
-- [ ] Udgives med 1.7.2, se `plans/development-1.7.2.md`
+- [x] Udgivet med 1.7.2 (GitHub-release `v1.7.2`, PR #24 flettet 15.12.2026). Zip'en på M: er Jacobs trin
 - [ ] Følg TRR efter opdateringen: ingen "Ikke gemt på M:", der bliver hængende
 
 ## Fase 4: 2.0.0

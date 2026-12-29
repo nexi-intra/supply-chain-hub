@@ -27,6 +27,16 @@ test('how-to questions about Optælling get the right task in every language, an
   }
 })
 
+test('the guide says a storage location and stock type has one count of terminals and one of accessories per status, in four languages', () => {
+  const ONE_OF_EACH = {
+    da: ['hvordan opretter jeg en optælling?', /én optælling af terminaler og én optælling af tilbehør pr\. status/],
+    en: ['how do I create a stock count?', /one count of terminals and one count of accessories per status/],
+    fi: ['miten luon inventoinnin?', /yhdessä päätteiden inventoinnissa ja yhdessä tarvikkeiden inventoinnissa/],
+    sv: ['hur skapar jag en inventering?', /en inventering av terminaler och en inventering av tillbehör per status/],
+  }
+  for (const [language, [question, fact]] of Object.entries(ONE_OF_EACH)) assert.match(ask({ q: question, lang: language }).text, fact, language)
+})
+
 test('the guide quotes the button names the Danish and English screens really show', () => {
   const da = ask({ q: 'hvordan opretter jeg et SAP-dokument i optællingen?', lang: 'da' }, { role: 'manager' }).text
   assert.match(da, /"Til optællingsdokument"/)
