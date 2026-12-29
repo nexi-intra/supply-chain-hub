@@ -86,7 +86,7 @@
 - [x] **Trin 1:** Hele testsuiten: node, vitest og tsc (som `npm.cmd test` plus `npx.cmd tsc -b`). Den kendte assistantWorker-timeout må kun fejle i det fulde løb og skal bestå alene.
   - Resultat: node 2660 af 2662 (1 sprunget over, den eneste fejl er den kendte timeout, som består alene), vitest 2023 bestået og tsc uden fejl.
 - [x] **Trin 2:** Kodegennemgang af fase 1 og 2 med superpowers:requesting-code-review. Ret vigtige fund med tests.
-  - Resultat 29.12.2026: klar med rettelser. Baggrundsdelen, reglen på skærmen, de ældre versioner og TCD er i orden. To fund er rettet med tests, der fejlede først (commit `1dd26cd`):
+  - Resultat 29.12.2026: klar med rettelser. Baggrundsdelen, reglen på skærmen, de ældre versioner og TCD er i orden. To fund er rettet med tests, der fejlede først (commit `9c3706a`):
     - Forhåndsvisningen kaldte alt tilbehør "(uventet for TRR)". Nu har kun nye terminaler mærket hos TRR, som før.
     - Hubert sagde, at hver storage location og lagertype kun tælles i én optælling pr. status. Nu siger han én optælling af terminaler og én af tilbehør, på alle fire sprog.
   - Hele suiten efter rettelserne: node 2661 bestået (1 sprunget over) og den ustabile assistantWorker-test alene 1 af 1, vitest 2024 bestået og tsc uden fejl.

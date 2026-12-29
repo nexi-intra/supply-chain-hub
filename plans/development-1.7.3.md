@@ -30,11 +30,13 @@ TRR kan ikke oprette en optælling af tilbehør, fordi appen bygger på TCD's op
 - Design (godkendt af Jacob, fremgangsmåde A): `plans/trr-tilbehoer-1.7.3-design.md`.
 - Plan: `plans/trr-tilbehoer-1.7.3-plan.md`.
 - [x] Side om side kontrolleret før bygning (15.12.2026, lokal testmappe): en TRR-tilbehørsoptælling i D003 virker i 1.7.2 og i 1.7.1 (samme optællingskode som 1.7.0). Kontrolleret: optællingen ses i statussen, en TRR-bruger kan være med, printeren scannes som fundet (talt 1, difference 0 på begge PC'er), en terminal afvises som uden for optællingen, godkendelse, "Hent fra SAP igen", SAP-dokumenter og dokumentlinjen til MI31. Kun oprettelsen kræver 1.7.3.
-- [x] Fase 1 til 3 i planen (29.12.2026). TRR kan oprette tilbehørsoptællinger i D001, D002 og D003. Det er afprøvet i QS4 og side om side med 1.7.1 og 1.7.2, og kodegennemgangens to fund er rettet (commit `1dd26cd`). Resultaterne står under fase 3 i planen.
+- [x] Fase 1 til 3 i planen (29.12.2026). TRR kan oprette tilbehørsoptællinger i D001, D002 og D003. Det er afprøvet i QS4 og side om side med 1.7.1 og 1.7.2, og kodegennemgangens to fund er rettet (commit `9c3706a`). Resultaterne står under fase 3 i planen.
 - [ ] Afprøv i QS4, før TRR selv gør det i PS4: "Læg antal på" (ZMS_COUNT_SERIAL) for tilbehør med serienumre i D003 fra en TRR-optælling. Den kombination er ikke prøvet.
 - [ ] Forhåndsvisningen kalder stadig nye terminaler "(uventet for TRR)", selvom TRR's lagerregel for D003 tillader nye terminaler siden 15.12.2026. Mærket bør følge lagerreglerne. Spørg Jacob, om det skal med i 1.7.3.
 
 ### Pakke-advarsler fra Dependabot (besluttet 15.12.2026 ved udgivelsen af 1.7.2)
+
+Ikke med i 1.7.3: Jacob godkendte udgivelsen 29.12.2026 uden dem. De flyttes til næste version.
 
 - [ ] Override `unzipper` til 0.12.5 for exceljs, og afprøv Excel-import og rapporter.
 - [ ] Ret `minimatch`-overriden fra 11.0.9 til 11.0.10.
@@ -53,7 +55,9 @@ TRR kan ikke oprette en optælling af tilbehør, fordi appen bygger på TCD's op
 
 ## Fase 4 - senere, kun efter godkendelse
 
-- [ ] Releasebuild 1.7.3 (`npm.cmd run electron:build`), `verify-packaged-release` med Hub'en lukket.
+- [x] Lokalt build af 1.7.3 til Jacobs afprøvning (29.12.2026): `develop/1.7.3` ved `8b6fdc7`, `npm.cmd run electron:build`, `release/Supply Chain Hub-1.7.3-win.zip` (242.865.060 bytes, SHA-256 `229DF3741737A267E1265A4EEF61742F7D523DEEC07FB1A374BB835B7D0DF77A`). Version, rettelser og alle 19 SAP-scripts er kontrolleret mod kilden, og app.asar i zip'en er den samme som i win-unpacked. `verify-packaged-release` bestod med Hub'en lukket: login åbner, og Word til PDF virker. Jacob valgte at prøve buildet, før det udgives på GitHub.
+- [ ] Jacob har prøvet buildet lokalt: "Ny optælling" med tilbehør i D003 for TRR.
+- [x] Udgivelsen er godkendt af Jacob 29.12.2026. Koden er den samme som i buildet, så der er ikke bygget igen. En kollegas navn blev fjernet fra planerne før push, og derfor fik de lokale commits nye id'er.
 - [ ] Push `develop/1.7.3` og `release/1.7.3`, PR mod `main`, grønt CodeQL-tjek.
 - [ ] GitHub-release og tag `v1.7.3` med fuld commit-id.
 - [ ] Flet PR'en med `node scripts/github-ops.cjs merge-pr <nr> <head-sha>`.
