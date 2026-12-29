@@ -68,7 +68,7 @@ const WAREHOUSE_MODULE = {
         'Klik "Hent fra SAP". Programmet henter lagerbeholdning og serienumre for hele D301 (ca. et minut) og viser, hvad der skal tælles.',
         'Giv optællingen et navn og klik "Opret optælling". Du bliver ansvarlig, og kolleger kan anmode om at deltage.',
       ],
-      notes: 'Hver storage location og lagertype tælles kun i én optælling pr. status. Programmet læser kun fra SAP, når en optælling oprettes.',
+      notes: 'Hver storage location og lagertype tælles kun i én optælling af terminaler og én optælling af tilbehør pr. status. Programmet læser kun fra SAP, når en optælling oprettes.',
     },
     {
       id: 'blocked-unblocked',
