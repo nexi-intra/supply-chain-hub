@@ -367,6 +367,9 @@ Set conn = SystemConnection(app, systemName, client)
 Err.Clear
 If conn Is Nothing Then Finish False, "not-logged-in-" & systemName
 OpenOwnSession
+' Minimized until it is the user's turn: F8 in the window of the test run would make a batch input session.
+s.findById("wnd[0]").Iconify
+Err.Clear
 ' The window title ("Created") and the MI22 list are read in English; another logon language could hide a created
 ' document, so nothing is filled unless the session is in English.
 Dim logonLanguage

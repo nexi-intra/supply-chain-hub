@@ -417,6 +417,17 @@ test('every script that gives the user an SAP window opens it in full size first
   }
 })
 
+// QS4 29.12.2026: a window that comes up full size during MI31's test run looks like the user's turn, and F8 there makes
+// a batch input session instead of the document.
+test('MI31 is prepared and test-run minimized: the user only sees the window that waits for F8', () => {
+  const lines = fs.readFileSync(path.join(__dirname, 'sap', 'pidoc-create.vbs'), 'utf8').split(/\r?\n/).map(line => line.trim())
+  const opened = lines.indexOf('OpenOwnSession')
+  const mi31 = lines.indexOf('s.findById("wnd[0]/tbar[0]/okcd").Text = "/nMI31"')
+  const shown = lines.indexOf('s.findById("wnd[0]").Maximize')
+  assert.ok(opened > 0 && opened < mi31 && mi31 < shown)
+  assert.deepEqual(lines.slice(opened, shown).filter(line => /\.(Iconify|Restore|Maximize)$/.test(line)), ['s.findById("wnd[0]").Iconify', 's.findById("wnd[0]").Restore'])
+  assert.ok(lines.indexOf('s.findById("wnd[0]").Iconify') < mi31)
+})
 test('zms-cons-info.vbs is there and is a read script', () => {
   assert.equal(SCRIPTS['zms-cons-info'], 'zms-cons-info.vbs')
   assert.ok(!Object.hasOwn(WRITE_SCRIPTS, 'zms-cons-info'))
