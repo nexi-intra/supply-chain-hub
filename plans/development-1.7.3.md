@@ -30,7 +30,9 @@ TRR kan ikke oprette en optælling af tilbehør, fordi appen bygger på TCD's op
 - Design (godkendt af Jacob, fremgangsmåde A): `plans/trr-tilbehoer-1.7.3-design.md`.
 - Plan: `plans/trr-tilbehoer-1.7.3-plan.md`.
 - [x] Side om side kontrolleret før bygning (15.12.2026, lokal testmappe): en TRR-tilbehørsoptælling i D003 virker i 1.7.2 og i 1.7.1 (samme optællingskode som 1.7.0). Kontrolleret: optællingen ses i statussen, en TRR-bruger kan være med, printeren scannes som fundet (talt 1, difference 0 på begge PC'er), en terminal afvises som uden for optællingen, godkendelse, "Hent fra SAP igen", SAP-dokumenter og dokumentlinjen til MI31. Kun oprettelsen kræver 1.7.3.
-- [ ] Fase 1 til 3 i planen.
+- [x] Fase 1 til 3 i planen (29.12.2026). TRR kan oprette tilbehørsoptællinger i D001, D002 og D003. Det er afprøvet i QS4 og side om side med 1.7.1 og 1.7.2, og kodegennemgangens to fund er rettet (commit `1dd26cd`). Resultaterne står under fase 3 i planen.
+- [ ] Afprøv i QS4, før TRR selv gør det i PS4: "Læg antal på" (ZMS_COUNT_SERIAL) for tilbehør med serienumre i D003 fra en TRR-optælling. Den kombination er ikke prøvet.
+- [ ] Forhåndsvisningen kalder stadig nye terminaler "(uventet for TRR)", selvom TRR's lagerregel for D003 tillader nye terminaler siden 15.12.2026. Mærket bør følge lagerreglerne. Spørg Jacob, om det skal med i 1.7.3.
 
 ### Pakke-advarsler fra Dependabot (besluttet 15.12.2026 ved udgivelsen af 1.7.2)
 

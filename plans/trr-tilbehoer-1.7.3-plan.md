@@ -83,11 +83,26 @@
 
 ## Fase 3: Kontrol og afprøvning
 
-- [ ] **Trin 1:** Hele testsuiten: node, vitest og tsc (som `npm.cmd test` plus `npx.cmd tsc -b`). Den kendte assistantWorker-timeout må kun fejle i det fulde løb og skal bestå alene.
-- [ ] **Trin 2:** Kodegennemgang af fase 1 og 2 med superpowers:requesting-code-review. Ret vigtige fund med tests.
-- [ ] **Trin 3:** Afprøv i QS4 med appens egne services, en lokal TRR-testbruger og lokal datamappe, som ved 1.7.2 (`qs4-phase5.cjs` som skabelon). Skriv hvad der blev vist:
+- [x] **Trin 1:** Hele testsuiten: node, vitest og tsc (som `npm.cmd test` plus `npx.cmd tsc -b`). Den kendte assistantWorker-timeout må kun fejle i det fulde løb og skal bestå alene.
+  - Resultat: node 2660 af 2662 (1 sprunget over, den eneste fejl er den kendte timeout, som består alene), vitest 2023 bestået og tsc uden fejl.
+- [x] **Trin 2:** Kodegennemgang af fase 1 og 2 med superpowers:requesting-code-review. Ret vigtige fund med tests.
+  - Resultat 29.12.2026: klar med rettelser. Baggrundsdelen, reglen på skærmen, de ældre versioner og TCD er i orden. To fund er rettet med tests, der fejlede først (commit `1dd26cd`):
+    - Forhåndsvisningen kaldte alt tilbehør "(uventet for TRR)". Nu har kun nye terminaler mærket hos TRR, som før.
+    - Hubert sagde, at hver storage location og lagertype kun tælles i én optælling pr. status. Nu siger han én optælling af terminaler og én af tilbehør, på alle fire sprog.
+  - Hele suiten efter rettelserne: node 2661 bestået (1 sprunget over) og den ustabile assistantWorker-test alene 1 af 1, vitest 2024 bestået og tsc uden fejl.
+  - Sat til senere (mindre fund): skiftet mellem "Terminaler" og "Tilbehør" har ingen skærmtest, fordi projektet ikke kan klikke i tests. Testen fra fase 1 scanner ikke en terminal i tilbehørsoptællingen og har intet blocked eller forkert placeret tilbehør, men afprøvningen i QS4 viste alle tre. Klikket på lagertype bruger stadig sin egen D000-regel for TCD i stedet for `slocAllowed`, med samme resultat.
+- [x] **Trin 3:** Afprøv i QS4 med appens egne services, en lokal TRR-testbruger og lokal datamappe, som ved 1.7.2 (`qs4-phase5.cjs` som skabelon). Skriv hvad der blev vist:
   - forhåndsvisning af tilbehør i D003, både unblocked og blocked;
   - opret optællingen;
   - opret en terminaloptælling i D003 ved siden af.
-- [ ] **Trin 4:** Side om side: åbn den oprettede tilbehørsoptælling med 1.7.2-koden (`piDocService.list` og `countService` som ved 1.7.2-testen), så ældre klienter kan arbejde i den.
-- [ ] **Trin 5:** Opdater `plans/development-1.7.3.md` og denne plan.
+
+  Resultat 29.12.2026 (QS4 klient 100, kun læsning fra SAP, lokal datamappe og en TRR-testmanager):
+  - Blocked tilbehør i D003: 3 materialer, 93 stk. og 103 serienumre. Intet ligger forkert, og der er ingen fejl om D000.
+  - Unblocked tilbehør i D003: 1 materiale (R092-0046, SIM-kort), 70 stk. og 11 serienumre.
+  - Optællingen blev oprettet med `slocs ['D003']`, `stockTypes ['unrestricted']` og `kinds ['accessory']`, altså samme format som i dag.
+  - En terminaloptælling i D003 blev oprettet ved siden af, og statussen viser begge.
+  - Ekstra: en forhåndsvisning af tilbehør i D001 og D002 viser printeren R179-0001-0-R i D002 som forkert placeret med forslaget D003 (blocked 3 stk., unblocked 9 stk.), sådan som hjælpeteksten lover.
+- [x] **Trin 4:** Side om side: åbn den oprettede tilbehørsoptælling med 1.7.2-koden (`piDocService.list` og `countService` som ved 1.7.2-testen), så ældre klienter kan arbejde i den.
+  - Resultat 29.12.2026: først 1.7.1 (samme optællingskode som 1.7.0) og så 1.7.2 arbejdede i den optælling, 1.7.3 oprettede, i samme datamappe. I begge virkede statussen, at blive medlem, at åbne optællingen og at scanne. Scanningen fandt SIM-kortet, og en terminal blev genkendt som en del af terminaloptællingen. En anden PC så det talte efter cirka 3 sekunder, og godkendelse, "Hent SAP igen", SAP-dokumenter og tælledokumentet virkede. 1.7.2 så 1.7.1's scanning, og 1.7.3 læste bagefter godkendelsen og tallene.
+  - Første forsøg i 1.7.1 scannede under et sekund efter, at brugeren var godkendt, og fik "Du deltager ikke i optællingen". Det skyldes læsecachen på 3 sekunder: 1.7.2's nye bruger så godkendelsen efter 3,0 sekunder. Det er ikke en fejl, for ingen når at scanne så hurtigt.
+- [x] **Trin 5:** Opdater `plans/development-1.7.3.md` og denne plan.
