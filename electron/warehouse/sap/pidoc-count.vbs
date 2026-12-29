@@ -526,6 +526,8 @@ Err.Clear
 
 ' Hand over to the user: Save.
 s.findById("wnd[0]").Restore
+s.findById("wnd[0]").Maximize
+WaitIdle
 s.findById("wnd[0]").SetFocus
 WScript.StdOut.WriteLine "{""stage"":""waiting""}"
 For i = 1 To waitSeconds * 2

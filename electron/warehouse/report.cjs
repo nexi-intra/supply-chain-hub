@@ -7,6 +7,7 @@ const ExcelJS = require('exceljs')
 const { scopeStockTypes } = require('./core/scopes.cjs')
 const { teamOfSloc } = require('./core/sapCheck.cjs')
 const { statusOf } = require('./core/piDocs.cjs')
+const { lineStatus } = require('./core/countDoc.cjs')
 
 const STOCK_LABELS = { unrestricted: 'Unblocked', blocked: 'Blocked' }
 const DATE_FORMAT = 'dd-mm-yyyy hh:mm'
@@ -53,8 +54,11 @@ function approvalColumns(approval, text) {
   ]
 }
 
-function rowValues(row, approvals, text) {
-  return [row.material, row.description, text.kinds[row.kind] || row.kind, row.sloc, STOCK_LABELS[row.stockType], row.sapQty, row.counted, row.diff, row.unitPrice, row.valueDiff, ...approvalColumns(approvals[row.material], text)]
+/** `piDocs` tell which storage location and stock type of a posted material really is posted (lineStatus). */
+function rowValues(row, approvals, piDocs, text) {
+  const stored = approvals[row.material]
+  const approval = stored ? { ...stored, status: lineStatus(stored.status, row, piDocs || []) } : stored
+  return [row.material, row.description, text.kinds[row.kind] || row.kind, row.sloc, STOCK_LABELS[row.stockType], row.sapQty, row.counted, row.diff, row.unitPrice, row.valueDiff, ...approvalColumns(approval, text)]
 }
 
 // Count and status reports in the language of the person who makes them (Danish unless English is asked for).
@@ -241,9 +245,9 @@ function buildWorkbook({ meta, snapshot, aggregate, members, approvals, progress
     .map((row, order) => ({ row, order }))
     .filter(({ row }) => row.diff !== 0)
     .sort((a, b) => Math.abs(b.row.valueDiff || 0) - Math.abs(a.row.valueDiff || 0) || a.order - b.order)
-    .map(({ row }) => rowValues(row, approvals || {}, text))
+    .map(({ row }) => rowValues(row, approvals || {}, piDocs, text))
   addTable(workbook.addWorksheet(text.sheets.differences), text.rowHeaders, differences, rowFormats(text))
-  addTable(workbook.addWorksheet(text.sheets.all), text.rowHeaders, aggregate.rows.map(row => rowValues(row, approvals || {}, text)), rowFormats(text))
+  addTable(workbook.addWorksheet(text.sheets.all), text.rowHeaders, aggregate.rows.map(row => rowValues(row, approvals || {}, piDocs, text)), rowFormats(text))
 
   addTable(workbook.addWorksheet(text.sheets.serials), text.serialHeaders, serialRowsOf(aggregate, text), timeFormat(text.serialHeaders.slice(0, 9)))
 
@@ -387,9 +391,9 @@ function buildStatusWorkbook({ status, version, counts, language }) {
 
   const differences = []
   for (const stockType of ['unrestricted', 'blocked']) {
-    const rows = counts.flatMap(data => data.aggregate.rows.filter(row => row.diff !== 0 && row.stockType === stockType).map(row => ({ name: data.meta.name, row, approvals: data.approvals || {} })))
+    const rows = counts.flatMap(data => data.aggregate.rows.filter(row => row.diff !== 0 && row.stockType === stockType).map(row => ({ name: data.meta.name, row, approvals: data.approvals || {}, piDocs: data.piDocs })))
     rows.sort((a, b) => Math.abs(b.row.valueDiff || 0) - Math.abs(a.row.valueDiff || 0))
-    for (const item of rows) differences.push([item.name, ...rowValues(item.row, item.approvals, text)])
+    for (const item of rows) differences.push([item.name, ...rowValues(item.row, item.approvals, item.piDocs, text)])
   }
   addTable(workbook.addWorksheet(text.sheets.differences), [text.countColumn, ...text.rowHeaders], differences, rowFormats(text))
   addTable(workbook.addWorksheet(text.sheets.serials), [text.countColumn, ...text.serialHeaders], counts.flatMap(data => serialRowsOf(data.aggregate, text).map(row => [data.meta.name, ...row])), timeFormat(text.serialHeaders.slice(0, 9)))

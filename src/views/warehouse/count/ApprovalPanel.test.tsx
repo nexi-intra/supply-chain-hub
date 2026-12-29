@@ -96,6 +96,14 @@ describe('ApprovalPanel without window.prompt (Electron)', () => {
     expect(unpost).not.toHaveBeenCalled()
   })
 
+  it('names the storage locations a posted material is not posted on yet', () => {
+    current = stateWith({ 'R162-0717': { status: 'posted', by: person, at: 1, postedBy: person, postedAt: 2 } as Approval })
+    expect(render()).not.toContain('Ikke bogført endnu')
+    const row = current.rows[0]
+    current.rows = [{ ...row, sloc: 'D003', stockType: 'unrestricted' }, { ...row, sloc: 'D002', stockType: 'blocked', notPosted: true }, { ...row, sloc: 'D001', stockType: 'unrestricted', sapQty: 0, counted: 0, notPosted: true }]
+    expect(render()).toContain('Ikke bogført endnu: D002 blocked<')
+  })
+
   it('has no "Bogført i SAP" button: that status comes from posting the SAP document', () => {
     current = stateWith({ 'R162-0717': { status: 'approved', by: person, at: 1 } as Approval })
     render()

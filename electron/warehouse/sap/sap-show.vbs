@@ -128,5 +128,7 @@ WaitIdle
 If Err.Number <> 0 Then Err.Clear : Finish False, "screen-changed"
 If s.findById("wnd[0]/sbar").MessageType = "E" Then Finish False, "sap: " & s.findById("wnd[0]/sbar").Text
 s.findById("wnd[0]").Restore
+s.findById("wnd[0]").Maximize
+WaitIdle
 s.findById("wnd[0]").SetFocus
 Finish True, ""

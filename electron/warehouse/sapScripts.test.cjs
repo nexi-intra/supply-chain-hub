@@ -13,10 +13,10 @@ const FOLDERS = [path.join(__dirname, 'sap'), path.join(__dirname, 'outlook')]
 const scripts = FOLDERS.flatMap(folder => (fs.existsSync(folder) ? fs.readdirSync(folder).filter(name => name.endsWith('.vbs')).map(name => path.join(folder, name)) : []))
 const cscript = process.platform === 'win32' ? defaultCscriptPath() : null
 
-/** Runs `body` after the functions of pidoc-count.vbs (everything before its main part), without SAP. */
-function runPidocCountFunctions(body) {
-  const source = fs.readFileSync(path.join(__dirname, 'sap', 'pidoc-count.vbs'), 'utf8')
-  const functions = source.split(/\r?\nsystemName = WScript\.Arguments/)[0]
+/** Runs `body` after the functions of <script> (everything before its main part), without SAP. */
+function runFunctionsOf(script, body) {
+  const source = fs.readFileSync(path.join(__dirname, 'sap', script), 'utf8')
+  const functions = source.split(/\r?\n(?:systemName = WScript\.Arguments|If WScript\.Arguments\.Count)/)[0]
   assert.ok(functions.length < source.length && !functions.includes('GetObject("SAPGUI")'))
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mi04-test-'))
   const copy = path.join(dir, 'check.vbs')
@@ -30,6 +30,8 @@ function runPidocCountFunctions(body) {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }
+
+const runPidocCountFunctions = body => runFunctionsOf('pidoc-count.vbs', body)
 
 test('every SAP and Outlook script compiles without running', { skip: !cscript || !fs.existsSync(cscript) }, () => {
   assert.ok(scripts.length >= 10, `${scripts.length} scripts`)
@@ -348,6 +350,84 @@ WScript.Echo "[" & OpenMi05(3) & "]" & s.opened
   ])
 })
 
+// QS4 29.12.2026: MI05 has no "Change Serial Numbers Entered" button when no item of the document has serial numbers.
+test('Tjek i SAP reads a document without serial numbers: MI05 has no serial number button then', { skip: !cscript || !fs.existsSync(cscript) }, () => {
+  const output = runFunctionsOf('pidoc-status.vbs', `
+Class FakeCount
+  Public Count
+End Class
+Class FakeControl
+  Public broken
+  Public Sub SetFocus()
+  End Sub
+  Public Sub press()
+    If broken Then Err.Raise 613, "SAP", "The method got an invalid argument."
+  End Sub
+  Public Property Get Text()
+    Text = ""
+  End Property
+  Public Property Get MessageType()
+    MessageType = ""
+  End Property
+End Class
+Class FakeMi05
+  Public Busy, Children, hasButton, brokenButton
+  Public Function findById(id)
+    If InStr(id, "tbar[1]/btn[25]") > 0 And Not hasButton Then Err.Raise 619, "SAP", "The control could not be found by id."
+    Dim c
+    Set c = New FakeControl
+    c.broken = (InStr(id, "tbar[1]/btn[25]") > 0) And brokenButton
+    Set findById = c
+  End Function
+End Class
+Dim item
+Sub Read(hasButton, brokenButton)
+  Set s = New FakeMi05
+  s.Busy = False
+  Set s.Children = New FakeCount
+  s.Children.Count = 1
+  s.hasButton = hasButton
+  s.brokenButton = brokenButton
+  countsMessage = ""
+  Set item = New ItemInfo
+  item.material = "R133-0036"
+  item.counted = "67"
+  WScript.Echo CStr(ReadSerials(0, item) = True) & "|" & item.serialCount & "|" & item.serials & "|" & countsMessage
+End Sub
+Read False, False
+Read True, False
+Read True, True
+`)
+  assert.deepEqual(output.map(line => line.replace(/^(True|Sand)\|/, 'read|').replace(/^(False|Falsk)\|/, 'stopped|')), [
+    'read|||',
+    'read|||',
+    'stopped|||dialog-unreadable: R133-0036',
+  ])
+})
+
+test('every script that gives the user an SAP window opens it in full size first', () => {  const handsOver = scripts.filter(file => fs.readFileSync(file, 'utf8').includes('""stage"":""waiting""'))
+  assert.deepEqual(handsOver.map(file => path.basename(file)).sort(), ['pidoc-count.vbs', 'pidoc-create.vbs', 'pidoc-delete.vbs', 'pidoc-post.vbs', 'pidoc-print.vbs', 'pidoc-serials.vbs'])
+  // "Vis i SAP" leaves its window open for the user without waiting.
+  for (const file of [...handsOver, path.join(__dirname, 'sap', 'sap-show.vbs')]) {
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/)
+    const waiting = lines.findIndex(line => line.includes('""stage"":""waiting""'))
+    const given = waiting === -1 ? lines.findLastIndex(line => line.trim() === 'Finish True, ""') : waiting
+    const sizes = lines.slice(0, given).filter(line => /^s\.findById\("wnd\[0\]"\)\.(Maximize|Restore|Iconify)$/.test(line.trim()))
+    assert.match(sizes.at(-1) || 'no window size set', /\.Maximize$/, path.basename(file))
+  }
+})
+
+// QS4 29.12.2026: a window that comes up full size during MI31's test run looks like the user's turn, and F8 there makes
+// a batch input session instead of the document.
+test('MI31 is prepared and test-run minimized: the user only sees the window that waits for F8', () => {
+  const lines = fs.readFileSync(path.join(__dirname, 'sap', 'pidoc-create.vbs'), 'utf8').split(/\r?\n/).map(line => line.trim())
+  const opened = lines.indexOf('OpenOwnSession')
+  const mi31 = lines.indexOf('s.findById("wnd[0]/tbar[0]/okcd").Text = "/nMI31"')
+  const shown = lines.indexOf('s.findById("wnd[0]").Maximize')
+  assert.ok(opened > 0 && opened < mi31 && mi31 < shown)
+  assert.deepEqual(lines.slice(opened, shown).filter(line => /\.(Iconify|Restore|Maximize)$/.test(line)), ['s.findById("wnd[0]").Iconify', 's.findById("wnd[0]").Restore'])
+  assert.ok(lines.indexOf('s.findById("wnd[0]").Iconify') < mi31)
+})
 test('zms-cons-info.vbs is there and is a read script', () => {
   assert.equal(SCRIPTS['zms-cons-info'], 'zms-cons-info.vbs')
   assert.ok(!Object.hasOwn(WRITE_SCRIPTS, 'zms-cons-info'))

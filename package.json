@@ -1,7 +1,7 @@
 {
     "name": "tcd-hub",
     "private": true,
-    "version": "1.7.3",
+    "version": "1.7.4",
     "type": "module",
     "main": "electron/main.cjs",
     "scripts": {
@@ -128,7 +128,7 @@
         "input-otp": "^1.4.2",
         "jszip": "^3.10.2",
         "lucide-react": "^0.484.0",
-        "mammoth": "^1.12.0",
+        "mammoth": "~1.12.3",
         "marked": "^15.0.7",
         "next-themes": "^0.4.6",
         "nspell": "2.1.5",
@@ -191,7 +191,9 @@
         },
         "minimatch@>=7.0.0 <11.0.1": "11.0.9",
         "tar": "8.1.0",
+        "semver@>=7.0.0 <7.8.6": "7.8.6",
         "exceljs": {
+            "unzipper": "0.12.5",
             "uuid": "11.1.1"
         }
     }

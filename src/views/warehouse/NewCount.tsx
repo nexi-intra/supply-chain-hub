@@ -302,7 +302,7 @@ export function PreviewCard({ preview, team }: { preview: CountPreview; team: st
                 const group = summary.groups[kind]
                 return (
                   <tr key={kind} className="border-t">
-                    <td className="px-3 py-2 font-medium">{kindLabel(kind)}{team === 'TRR' && kind === 'new' && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">{t('(uventet for TRR)', '(unexpected for TRR)')}</span>}</td>
+                    <td className="px-3 py-2 font-medium">{kindLabel(kind)}{team === 'TRR' && kind === 'new' && summary.misplaced.some(item => item.kind === 'new') && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">{t('(uventet for TRR)', '(unexpected for TRR)')}</span>}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatNumber(group.materials)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatNumber(group.unrestricted)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatNumber(group.blocked)}</td>

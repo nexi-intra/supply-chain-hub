@@ -9,13 +9,16 @@ import { Input } from '@/components/ui/input'
 import { errorCode, errorMaterials } from '@/lib/warehouse/errors'
 import { formatDateTime, formatMoney, formatNumber, kindLabel } from '@/lib/warehouse/format'
 import { cn } from '@/lib/utils'
-import type { Approval, Kind, Unpost } from '@/types/warehouse'
+import type { Approval, Kind, ResultRow, Unpost } from '@/types/warehouse'
 import type { PanelProps } from './CountView'
 import { FoundElsewhereDialog } from './FoundElsewhere'
 import { withApprovals } from './optimisticState'
 import { TextPromptDialog } from './TextPrompt'
 import { UnsentPcsNotice } from './UnsentPcs'
 import { t } from '@/lib/warehouse/text'
+
+/** Where a posted material is not posted yet ("D002 blocked"): lines with stock or a count that no posted SAP document holds. */
+const notPostedOn = (rows: ResultRow[], material: string) => rows.filter(row => row.material === material && row.notPosted && (row.sapQty > 0 || row.counted > 0)).map(row => `${row.sloc}${row.stockType === 'blocked' ? ' blocked' : ''}`)
 
 interface MaterialSummary {
   material: string
@@ -163,6 +166,7 @@ export function ApprovalPanel({ id, state, optimistic, person }: PanelProps) {
                       {approval?.by && approval.status !== 'open' && <div className="mt-0.5 text-xs text-muted-foreground">{approval.status === 'submitted' ? t('Sendt af ', 'Sent by ') : ''}{approval.by.name} · {formatDateTime(approval.at)}</div>}
                       {approval?.status === 'submitted' && typeof approval.diff === 'number' && <div className={cn('text-xs font-medium', approval.diff === 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300')}>{approval.diff === 0 ? t('Uden difference', 'No difference') : t(`Med difference ${approval.diff > 0 ? '+' : ''}${formatNumber(approval.diff)}`, `With difference ${approval.diff > 0 ? '+' : ''}${formatNumber(approval.diff)}`)}</div>}
                       {approval?.status === 'posted' && approval.postedBy && <div className="text-xs text-muted-foreground">{t('Bogført', 'Posted')}: {approval.postedBy.name} · {formatDateTime(approval.postedAt)}</div>}
+                      {approval?.status === 'posted' && notPostedOn(state.rows, item.material).length > 0 && <div role="alert" className="text-xs font-medium text-amber-700 dark:text-amber-300">{t('Ikke bogført endnu', 'Not posted yet')}: {notPostedOn(state.rows, item.material).join(', ')}</div>}
                       {approval?.unposts?.length ? <UnpostNote entry={approval.unposts[approval.unposts.length - 1]} count={approval.unposts.length} /> : null}
                       {approval?.comment && <div className="text-xs text-muted-foreground">{approval.comment}</div>}
                       {withLines ? (

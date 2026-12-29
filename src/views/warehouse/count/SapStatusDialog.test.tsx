@@ -32,6 +32,9 @@ describe('SapStatusDialog', () => {
     expect(other).not.toContain('Ret Optælling til SAP')
     const agree = render(status({ sap: 'active', deleted: 'none', differences: [], proposal: null, canApply: false }))
     expect(agree).toContain('SAP og Optælling er enige')
+    const unread = render(status({ differences: [], notes: ['INT1-0: serienumrene kunne ikke læses i SAP. Tjek dem i MI05.'], proposal: null, canApply: false }))
+    expect(unread).not.toContain('er enige')
+    expect(unread).toContain('Ingen forskelle i det, der kunne læses i SAP')
     expect(agree).not.toContain('En manager kan')
   })
 
