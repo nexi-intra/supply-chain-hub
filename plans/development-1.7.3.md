@@ -64,7 +64,7 @@ Ikke med i 1.7.3: Jacob godkendte udgivelsen 29.12.2026 uden dem. De flyttes til
 - [x] Push `develop/1.7.3` og `release/1.7.3`, PR #25 mod `main` (29.12.2026). CodeQL grøn på `56acdb4` (JavaScript/TypeScript og Python). De nye commits blev gennemsøgt for nøgler uden fund.
 - [x] GitHub-release og tag `v1.7.3` på `56acdb4` (fuld commit-id): `Supply.Chain.Hub-1.7.3-win.zip` (242.865.060 bytes), SHA-256 `229df3741737a267e1265a4eef61742f7d523deec07fb1a374bb835b7d0df77a`, samme som lokalt.
 - [x] PR #25 flettet med `github-ops.cjs merge-pr` og grønne tjek: `main` står på 1.7.3 (`1cb33c2`).
-- [ ] Udgiv zip'en på opdateringsdrevet på M: (Jacobs trin).
+- [x] Udgiv zip'en på opdateringsdrevet på M: (Jacobs trin). Lagt op 29.12.2026 kl. 08:50 med samme SHA-256 som GitHub-releasen.
 
 ## Backlog
 
